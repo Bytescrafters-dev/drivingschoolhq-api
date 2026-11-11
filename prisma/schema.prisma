@@ -317,6 +317,7 @@ model Tenant {
   auditLogs         TenantAuditLog[]
   platformAuditLogs PlatformAuditLog[]
   branches          Branch[]
+  vehicles          Vehicle[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -478,11 +479,13 @@ model TenantUser {
   sessions                   TenantUserSession[]
   auditLogEntries            TenantAuditLog[]
   branchAssignments          TenantUserBranch[]
-  createdBranches            Branch[]              @relation("BranchCreatedBy")
-  recordedBranchLicences     BranchSchoolLicence[] @relation("BranchLicenceRecordedBy")
-  instructorProfile          InstructorProfile?    @relation("InstructorProfileUser")
-  createdInstructorProfiles  InstructorProfile[]   @relation("InstructorProfileCreatedBy")
-  recordedInstructorLicences InstructorLicence[]   @relation("InstructorLicenceRecordedBy")
+  createdBranches            Branch[]                 @relation("BranchCreatedBy")
+  recordedBranchLicences     BranchSchoolLicence[]    @relation("BranchLicenceRecordedBy")
+  instructorProfile          InstructorProfile?       @relation("InstructorProfileUser")
+  createdInstructorProfiles  InstructorProfile[]      @relation("InstructorProfileCreatedBy")
+  recordedInstructorLicences InstructorLicence[]      @relation("InstructorLicenceRecordedBy")
+  createdVehicles            Vehicle[]                @relation("VehicleCreatedBy")
+  recordedOdometerReadings   VehicleOdometerReading[] @relation("OdometerRecordedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -525,6 +528,7 @@ model VehicleClass {
   permittedForGrades       DrivingSchoolGradeVehicleClass[]
   branchOfferings          BranchVehicleClass[]
   instructorQualifications InstructorVehicleClass[]
+  vehicles                 Vehicle[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -587,6 +591,7 @@ model Branch {
   auditLogs       TenantAuditLog[]
   licences        BranchSchoolLicence[] @relation("BranchLicences")
   offeredClasses  BranchVehicleClass[]
+  homeVehicles    Vehicle[]             @relation("VehicleHomeBranch")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -732,6 +737,126 @@ model InstructorVehicleClass {
   @@index([tenantId, instructorProfileId])
   @@index([vehicleClassId])
   @@map("instructor_vehicle_classes")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — vehicles
+// =============================================================================
+
+/// TENANT_OWNED vehicles belong to the fleet (home branch, count towards
+/// MAX_VEHICLES). EXTERNAL vehicles are third-party vehicles the school rents
+/// in; they have no home branch (DB CHECK).
+enum VehicleOwnershipType {
+  TENANT_OWNED
+  EXTERNAL
+}
+
+/// Persistent operational status. "In use" is derived from usage records,
+/// never stored.
+enum VehicleStatus {
+  ACTIVE
+  MAINTENANCE
+  UNAVAILABLE
+  RETIRED
+}
+
+enum TransmissionType {
+  MANUAL
+  AUTOMATIC
+}
+
+/// What produced an odometer reading. Rental-in = the school rents a
+/// third-party vehicle; rental-out = the school rents its own vehicle out.
+enum OdometerSource {
+  INITIAL
+  MANUAL
+  CORRECTION
+  MAINTENANCE
+  TRAINING_SESSION_START
+  TRAINING_SESSION_END
+  INTERNAL_LOAN_HANDOVER
+  INTERNAL_LOAN_RETURN
+  RENTAL_IN_HANDOVER
+  RENTAL_IN_RETURN
+  RENTAL_OUT_HANDOVER
+  RENTAL_OUT_RETURN
+}
+
+/// A physical vehicle known to the school. One record per physical vehicle:
+/// temporary use by another branch or a rental never duplicates it or moves
+/// its home branch. Never deleted: RETIRED instead.
+model Vehicle {
+  id            String               @id @default(uuid()) @db.Uuid
+  tenantId      String               @db.Uuid
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  ownershipType VehicleOwnershipType
+  /// Required for TENANT_OWNED, null for EXTERNAL (DB CHECK).
+  homeBranchId  String?              @db.Uuid
+  homeBranch    Branch?              @relation("VehicleHomeBranch", fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: Restrict)
+
+  vehicleClassId     String            @db.Uuid
+  vehicleClass       VehicleClass      @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+  /// Canonical "SERIES-NUMBER" (e.g. CAA-3250, 65-1234), unique per tenant.
+  registrationNumber String
+  make               String
+  model              String
+  year               Int?
+  transmission       TransmissionType?
+  hasDualControls    Boolean           @default(false)
+
+  status    VehicleStatus @default(ACTIVE)
+  retiredAt DateTime?
+
+  /// Snapshot of the latest accepted reading (history in
+  /// VehicleOdometerReading).
+  currentOdometerKm Int?
+
+  /// Compliance details: data entry only, expiry only warns.
+  revenueLicenceNumber    String?
+  revenueLicenceExpiresOn DateTime? @db.Date
+  insuranceProvider       String?
+  insurancePolicyNumber   String?
+  insuranceExpiresOn      DateTime? @db.Date
+
+  createdByTenantUserId String     @db.Uuid
+  createdBy             TenantUser @relation("VehicleCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  odometerReadings VehicleOdometerReading[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, registrationNumber])
+  @@index([tenantId, homeBranchId, status])
+  @@index([tenantId, ownershipType, status])
+  @@index([tenantId, createdByTenantUserId])
+  @@index([vehicleClassId])
+  @@map("vehicles")
+}
+
+/// Odometer history. Readings never move backwards except CORRECTION
+/// readings (audited). sourceId points at the originating record (training
+/// session, loan, rental, maintenance) once those exist.
+model VehicleOdometerReading {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @db.Uuid
+  vehicleId  String         @db.Uuid
+  vehicle    Vehicle        @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+  readingKm  Int
+  recordedAt DateTime
+  sourceType OdometerSource
+  sourceId   String?        @db.Uuid
+
+  recordedByTenantUserId String?     @db.Uuid
+  recordedBy             TenantUser? @relation("OdometerRecordedBy", fields: [tenantId, recordedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  notes                  String?
+
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, vehicleId, recordedAt])
+  @@index([tenantId, recordedByTenantUserId])
+  @@map("vehicle_odometer_readings")
 }
 
 /// Branches a SELECTED-access tenant user may work in. Composite FKs make an

@@ -183,6 +183,9 @@ describe('Tenant branches (e2e)', () => {
         'STAFF_MANAGE',
         'INSTRUCTORS_VIEW',
         'INSTRUCTORS_MANAGE',
+        'VEHICLES_VIEW',
+        'VEHICLES_OPERATE',
+        'VEHICLES_MANAGE',
       ],
     });
     expect(me.body.branches).toEqual([
@@ -330,7 +333,11 @@ describe('Tenant branches (e2e)', () => {
       .get('/tenant/auth/me')
       .set(bearer(clerk.token))
       .expect(200);
-    expect(clerkMe.body.user.permissions).toEqual(['INSTRUCTORS_VIEW']);
+    expect(clerkMe.body.user.permissions).toEqual([
+      'INSTRUCTORS_VIEW',
+      'VEHICLES_VIEW',
+      'VEHICLES_OPERATE',
+    ]);
     const mine = await http()
       .get('/tenant/branches')
       .set(bearer(clerk.token))

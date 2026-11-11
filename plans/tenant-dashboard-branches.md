@@ -12,7 +12,7 @@
 
 Related: staff management is in `plans/tenant-dashboard-staff.md`; the branch profile (licence,
 grade, vehicle classes) is in `plans/tenant-dashboard-branch-profile.md`; instructors are in
-`plans/tenant-dashboard-instructors.md`.
+`plans/tenant-dashboard-instructors.md`; vehicles are in `plans/tenant-vehicle-management.md`.
 
 **All calls go through the BFF:** `fetch('/api/proxy/<backend path>')` via `apiFetch`. Never call the
 API directly, and never send a `tenantId`; the backend takes the school from the session.
@@ -227,6 +227,7 @@ type TenantMe = {
 | `409 BRANCH_ALREADY_CLOSED` | close twice (e.g. two admins at once) | Toast; refetch |
 | `409 BRANCH_NOT_CLOSED` | reopen an active branch | Toast; refetch |
 | `409 LAST_ACTIVE_BRANCH` | closing the only ACTIVE branch | "A school must keep at least one active branch." |
+| `409 BRANCH_HAS_VEHICLES` | closing a branch that is home to non-retired vehicles | "Transfer or retire this branch's vehicles first." (link to Vehicles) |
 
 ### 4.3 Field rules (create and edit forms)
 

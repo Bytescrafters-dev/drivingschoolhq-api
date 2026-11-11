@@ -694,13 +694,16 @@ An instructor may optionally have an associated tenant-user account, but these a
 
 Track instructor eligibility/qualification by vehicle class where required.
 
-Vehicle records should support operational status such as:
+Vehicle records persist an operational status:
 
-- AVAILABLE
-- IN_USE
+- ACTIVE
 - MAINTENANCE
 - UNAVAILABLE
 - RETIRED
+
+"In use" is derived from usage records (training, loans, rentals), never stored as a status.
+A `Vehicle` is one physical vehicle: temporary use by another branch or a rental never
+duplicates it or moves its home branch (see `requirements/tenant-vehicle-requirements.md`).
 
 Scheduling logic must prevent conflicting instructor or vehicle assignments.
 

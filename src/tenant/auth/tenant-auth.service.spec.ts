@@ -445,10 +445,13 @@ describe('TenantAuthService', () => {
         'STAFF_MANAGE',
         'INSTRUCTORS_VIEW',
         'INSTRUCTORS_MANAGE',
+        'VEHICLES_VIEW',
+        'VEHICLES_OPERATE',
+        'VEHICLES_MANAGE',
       ]);
       expect(
         (await service.me(actorOf(clerk, crypto.randomUUID()))).permissions,
-      ).toEqual(['INSTRUCTORS_VIEW']);
+      ).toEqual(['INSTRUCTORS_VIEW', 'VEHICLES_VIEW', 'VEHICLES_OPERATE']);
     });
   });
 });

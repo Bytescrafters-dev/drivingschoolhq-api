@@ -174,6 +174,13 @@ export class InMemoryBranchRepository implements BranchRepository {
           this.rows.find((b) => b.id === id)?.status === BranchStatus.ACTIVE,
       );
   }
+  /** Non-retired vehicles per branch id, set by tests. */
+  readonly homeVehicles = new Map<string, number>();
+
+  async countHomeVehicles(_tenantId: string, branchId: string) {
+    return this.homeVehicles.get(branchId) ?? 0;
+  }
+
   async findExclusiveUsers(tenantId: string, branchId: string) {
     return (this.users?.rows ?? [])
       .filter(

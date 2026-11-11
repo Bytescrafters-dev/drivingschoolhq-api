@@ -5,6 +5,7 @@ import { BranchProfileModule } from './branches/profile/branch-profile.module.js
 import { InstructorsModule } from './instructors/instructors.module.js';
 import { MyProfileModule } from './profile/my-profile.module.js';
 import { StaffModule } from './staff/staff.module.js';
+import { VehiclesModule } from './vehicles/vehicles.module.js';
 
 /** Root of the driving-school (tenant) domain. */
 @Module({
@@ -14,6 +15,7 @@ import { StaffModule } from './staff/staff.module.js';
     BranchProfileModule,
     StaffModule,
     InstructorsModule,
+    VehiclesModule,
     MyProfileModule,
   ],
 })

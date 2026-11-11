@@ -4,6 +4,7 @@ import {
   BranchStatus,
   TenantUserBranchAccess,
   TenantUserStatus,
+  VehicleStatus,
 } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../common/errors/app-error.js';
 import { violatedUniqueIndex } from '../../../prisma/prisma-errors.js';
@@ -184,6 +185,16 @@ export class PrismaBranchRepository implements BranchRepository {
       where: { userId_branchId: { userId, branchId } },
       create: { tenantId, userId, branchId },
       update: {},
+    });
+  }
+
+  countHomeVehicles(tenantId: string, branchId: string): Promise<number> {
+    return this.tx.client.vehicle.count({
+      where: {
+        tenantId,
+        homeBranchId: branchId,
+        status: { not: VehicleStatus.RETIRED },
+      },
     });
   }
 

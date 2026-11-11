@@ -1,0 +1,102 @@
+import { toIsoDate } from '../../../common/time/calendar-date.js';
+import type {
+  BranchStatus,
+  OdometerSource,
+  TransmissionType,
+  VehicleOwnershipType,
+  VehicleStatus,
+} from '../../../generated/prisma/enums.js';
+import type { VehicleReadiness } from '../vehicle-readiness.js';
+import type { VehicleView } from '../vehicles.service.js';
+import type { OdometerReading } from './vehicle.repository.js';
+
+export interface VehicleResponse {
+  id: string;
+  registrationNumber: string;
+  ownershipType: VehicleOwnershipType;
+  homeBranch: { id: string; name: string; status: BranchStatus } | null;
+  vehicleClass: { code: string; name: string };
+  make: string;
+  model: string;
+  year: number | null;
+  transmission: TransmissionType | null;
+  hasDualControls: boolean;
+  status: VehicleStatus;
+  retiredAt: Date | null;
+  currentOdometerKm: number | null;
+  revenueLicence: { number: string | null; expiresOn: string | null };
+  insurance: {
+    provider: string | null;
+    policyNumber: string | null;
+    expiresOn: string | null;
+  };
+  readiness: VehicleReadiness;
+  canOperate: boolean;
+  canManage: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OdometerReadingResponse {
+  id: string;
+  readingKm: number;
+  recordedAt: Date;
+  sourceType: OdometerSource;
+  sourceId: string | null;
+  recordedByTenantUserId: string | null;
+  notes: string | null;
+  createdAt: Date;
+}
+
+const isoOrNull = (d: Date | null) => (d ? toIsoDate(d) : null);
+
+export function toVehicleResponse(view: VehicleView): VehicleResponse {
+  const v = view.vehicle;
+  return {
+    id: v.id,
+    registrationNumber: v.registrationNumber,
+    ownershipType: v.ownershipType,
+    homeBranch: v.homeBranch,
+    vehicleClass: {
+      code: view.vehicleClass.code,
+      name: view.vehicleClass.name,
+    },
+    make: v.make,
+    model: v.model,
+    year: v.year,
+    transmission: v.transmission,
+    hasDualControls: v.hasDualControls,
+    status: v.status,
+    retiredAt: v.retiredAt,
+    currentOdometerKm: v.currentOdometerKm,
+    revenueLicence: {
+      number: v.revenueLicenceNumber,
+      expiresOn: isoOrNull(v.revenueLicenceExpiresOn),
+    },
+    insurance: {
+      provider: v.insuranceProvider,
+      policyNumber: v.insurancePolicyNumber,
+      expiresOn: isoOrNull(v.insuranceExpiresOn),
+    },
+    readiness: view.readiness,
+    canOperate: view.canOperate,
+    canManage: view.canManage,
+    createdAt: v.createdAt,
+    updatedAt: v.updatedAt,
+  };
+}
+
+export function toOdometerReadingResponse(
+  reading: OdometerReading,
+): OdometerReadingResponse {
+  return {
+    id: reading.id,
+    readingKm: reading.readingKm,
+    recordedAt: reading.recordedAt,
+    sourceType: reading.sourceType,
+    sourceId: reading.sourceId,
+    recordedByTenantUserId: reading.recordedByTenantUserId,
+    notes: reading.notes,
+    createdAt: reading.createdAt,
+  };
+}

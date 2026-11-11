@@ -9,6 +9,12 @@ export const TenantPermission = {
   INSTRUCTORS_VIEW: 'INSTRUCTORS_VIEW',
   /** Manage other people's instructor profiles (within staff-policy rules). */
   INSTRUCTORS_MANAGE: 'INSTRUCTORS_MANAGE',
+  /** See vehicles and their odometer history (every role). */
+  VEHICLES_VIEW: 'VEHICLES_VIEW',
+  /** Day-to-day vehicle work: details, status, odometer (every role). */
+  VEHICLES_OPERATE: 'VEHICLES_OPERATE',
+  /** Fleet changes: register, retire, reactivate, transfer. */
+  VEHICLES_MANAGE: 'VEHICLES_MANAGE',
 } as const;
 
 export type TenantPermission =

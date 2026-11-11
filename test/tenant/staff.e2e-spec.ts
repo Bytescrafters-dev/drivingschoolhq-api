@@ -339,6 +339,9 @@ describe('Tenant staff management (e2e)', () => {
       'STAFF_MANAGE',
       'INSTRUCTORS_VIEW',
       'INSTRUCTORS_MANAGE',
+      'VEHICLES_VIEW',
+      'VEHICLES_OPERATE',
+      'VEHICLES_MANAGE',
     ]);
 
     // Moving the clerk from Kandy to Main applies at once.

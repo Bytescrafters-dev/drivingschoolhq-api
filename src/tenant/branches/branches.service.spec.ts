@@ -293,6 +293,19 @@ describe('BranchesService', () => {
       );
     });
 
+    it('refuses to close a branch that is home to non-retired vehicles', async () => {
+      const { service, owner, actor, branches, tenant } = setup();
+      const kandy = branches.seed({ tenantId: tenant.id, name: 'Kandy' });
+      branches.homeVehicles.set(kandy.id, 2);
+      await expectAppError(
+        service.close(actor(owner), kandy.id, META),
+        'BRANCH_HAS_VEHICLES',
+      );
+      branches.homeVehicles.set(kandy.id, 0);
+      const { branch } = await service.close(actor(owner), kandy.id, META);
+      expect(branch.status).toBe(BranchStatus.CLOSED);
+    });
+
     it('locks out active staff for whom it was the only active branch', async () => {
       const { service, owner, user, actor, branches, tenant, sessions, main } =
         setup();

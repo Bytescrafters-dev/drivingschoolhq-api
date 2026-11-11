@@ -36,6 +36,26 @@ describe('tenant role permissions', () => {
     );
   });
 
+  it('lets every role view and operate vehicles', () => {
+    for (const role of Object.values(TenantRole)) {
+      expect(
+        tenantRoleHasPermissions(role, [
+          TenantPermission.VEHICLES_VIEW,
+          TenantPermission.VEHICLES_OPERATE,
+        ]),
+      ).toBe(true);
+    }
+  });
+
+  it('lets owners, admins and branch managers manage the fleet', () => {
+    const allowed = Object.values(TenantRole).filter((role) =>
+      tenantRoleHasPermissions(role, [TenantPermission.VEHICLES_MANAGE]),
+    );
+    expect(allowed.sort()).toEqual(
+      [TenantRole.ADMIN, TenantRole.BRANCH_MANAGER, TenantRole.OWNER].sort(),
+    );
+  });
+
   it('requires every listed permission', () => {
     expect(tenantRoleHasPermissions(TenantRole.FRONT_DESK, [])).toBe(true);
     expect(

@@ -94,6 +94,8 @@ export interface BranchRepository {
   ): Promise<Branch>;
   /** Adds a SELECTED user's assignment; no-op if it already exists. */
   assignUser(tenantId: string, userId: string, branchId: string): Promise<void>;
+  /** Non-retired vehicles whose home branch is this one. */
+  countHomeVehicles(tenantId: string, branchId: string): Promise<number>;
   /** ACTIVE SELECTED users whose only ACTIVE assigned branch is this one. */
   findExclusiveUsers(
     tenantId: string,

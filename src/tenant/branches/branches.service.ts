@@ -213,6 +213,15 @@ export class BranchesService {
           'A school must keep at least one active branch',
         );
       }
+      if (
+        (await this.branches.countHomeVehicles(actor.tenantId, branchId)) > 0
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'BRANCH_HAS_VEHICLES',
+          'Transfer or retire the vehicles registered to this branch before closing it',
+        );
+      }
       // Who loses their last ACTIVE branch (computed before the status flips).
       const lockedOutStaff = await this.branches.findExclusiveUsers(
         actor.tenantId,
