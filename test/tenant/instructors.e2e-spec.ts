@@ -243,7 +243,11 @@ describe('Instructor profiles (e2e)', () => {
     expect(created.body).toMatchObject({
       profileStatus: 'ACTIVE',
       qualifiedVehicleClasses: ALL_CLASSES,
-      currentLicence: { licenceNumber: 'DI/WP/0007', grade: 'A' },
+      currentLicence: {
+        licenceNumber: 'DI/WP/0007',
+        grade: 'A',
+        recordedBy: { id: nimal.id, fullName: 'Staff' },
+      },
       canEdit: true,
       canChangeStatus: false,
       readiness: { assignable: true },

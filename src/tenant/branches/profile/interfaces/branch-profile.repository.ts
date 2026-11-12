@@ -13,6 +13,8 @@ export interface BranchSchoolLicence {
   issuedOn: Date;
   expiresOn: Date;
   recordedByTenantUserId: string;
+  /** Who recorded it (staff names are tenant-internal). */
+  recordedBy: { id: string; fullName: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -143,7 +143,8 @@ type BranchLicence = {
   grade: DrivingSchoolGrade;
   issuedOn: string;                     // 'YYYY-MM-DD' (calendar date: no timezone conversion)
   expiresOn: string;                    // 'YYYY-MM-DD', last valid day
-  recordedByTenantUserId: string;       // id only (no name yet)
+  recordedByTenantUserId: string;
+  recordedBy: { id: string; fullName: string } | null;   // who recorded it
   createdAt: string;                    // ISO instant: when it was recorded
   updatedAt: string;                    // ISO instant: last correction
 };
@@ -392,7 +393,6 @@ shared/constants/grades.ts                       DrivingSchoolGrade values + lab
 ## 8. Not available yet
 
 - **Licence document upload:** not planned. The licence is data entry only.
-- **Who recorded a licence, by name:** only `recordedByTenantUserId` is returned.
 - **Expiry reminders by SMS or email:** these come with notifications.
 - **Instructors, vehicles and applications using the branch classes:** next chunks. They will
   return `BRANCH_PROFILE_INCOMPLETE` or `VEHICLE_CLASS_NOT_OFFERED` (see §3 Errors).

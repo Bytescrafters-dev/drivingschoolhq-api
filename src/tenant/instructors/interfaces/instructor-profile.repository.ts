@@ -17,6 +17,8 @@ export interface InstructorLicence extends LicenceDetails {
   tenantId: string;
   instructorProfileId: string;
   recordedByTenantUserId: string;
+  /** Who recorded it (staff names are tenant-internal). */
+  recordedBy: { id: string; fullName: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }

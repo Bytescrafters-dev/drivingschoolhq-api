@@ -202,6 +202,7 @@ describe('Branch profile: vehicle classes, grade and licence (e2e)', () => {
       grade: 'A',
       issuedOn: '2026-01-15',
       expiresOn: '2027-01-14',
+      recordedBy: { fullName: 'Owner' },
     });
     expect(recorded.body.offeredVehicleClasses).toHaveLength(13);
     expect(recorded.body.removedVehicleClasses).toEqual([]);

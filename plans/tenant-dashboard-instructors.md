@@ -193,6 +193,7 @@ type InstructorLicence = {
   issuedOn: string;
   expiresOn: string;
   recordedByTenantUserId: string;
+  recordedBy: { id: string; fullName: string } | null;   // who recorded it
   createdAt: string;
   updatedAt: string;
 };

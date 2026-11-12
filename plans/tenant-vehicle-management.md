@@ -110,7 +110,7 @@ Labels for the odometer sources:
 
 | Method | Path | Branch-scoped | Permission | Body | Response |
 |---|---|---|---|---|---|
-| GET | `/tenant/vehicles?status=&vehicleClass=&search=&page=&pageSize=` | **yes** | VIEW | — | `{ items: Vehicle[], total, page, pageSize }` |
+| GET | `/tenant/vehicles?status=&vehicleClass=&search=&page=&pageSize=` | **yes** | VIEW | — | `{ items: Vehicle[], total, page, pageSize, classes: ClassFacet[] }` |
 | POST | `/tenant/vehicles` | **yes** | MANAGE | `CreateVehicleBody` | `201 Vehicle` |
 | GET | `/tenant/vehicles/:id` | no | VIEW | — | `Vehicle` |
 | PATCH | `/tenant/vehicles/:id` | no | OPERATE | `UpdateVehicleBody` | `200 Vehicle` |
@@ -124,6 +124,9 @@ Labels for the odometer sources:
 
 - **List:** sorted by registration number; `pageSize` ≤ 100 (default 20). `search` matches the
   registration number, make or model. `vehicleClass` is a class code.
+- **`classes` (filter options):** every class present in the branch's fleet, in DMT order, with
+  counts. It applies `status` and `search` but ignores `vehicleClass` and paging, so the options and
+  counts stay stable while filtering by class.
 - **Setting the same status again** is a no-op `200`.
 - **Correction equal to the current reading** is a no-op.
 
@@ -193,6 +196,8 @@ type UpdateVehicleBody = Partial<Omit<CreateVehicleBody, 'initialOdometerKm'>> &
     | 'insuranceProvider' | 'insurancePolicyNumber' | 'insuranceExpiresOn']?: CreateVehicleBody[K] | null;
 };
 
+type ClassFacet = { code: string; name: string; count: number };
+
 type OdometerReading = {
   id: string;
   readingKm: number;
@@ -200,6 +205,7 @@ type OdometerReading = {
   sourceType: OdometerSource;
   sourceId: string | null;                // originating record (later chunks)
   recordedByTenantUserId: string | null;
+  recordedBy: { id: string; fullName: string } | null;   // who recorded it
   notes: string | null;
   createdAt: string;
 };
@@ -244,7 +250,8 @@ Compliance expiry never causes an error.
 - **Title:** "Vehicles — `<active branch name>`". The query key includes the branch id.
 - **Filters:**
   - status tabs: All / Active / Maintenance / Unavailable / Retired;
-  - class select (offered classes plus the classes present);
+  - class select fed by the list's `classes` (show counts, e.g. "B (4)"); optionally add the
+    branch's offered classes with 0 vehicles;
   - search box.
 - **Table columns:**
   - Registration;
@@ -290,7 +297,8 @@ Compliance expiry never causes an error.
   - **Record reading** (km, date/time defaulting to now, notes);
   - **Correct reading** (km, reason required; confirm text: "Use this only to fix a wrong
     reading");
-  - a paginated history table: date, km, source label, notes, recorded by.
+  - a paginated history table: date, km, source label, notes, recorded by (`recordedBy.fullName`;
+    "—" when null).
 - **Transfer dialog:**
   - target select from the user's ACTIVE branches except the current one (`/tenant/branches`);
   - grey out branches whose profile summary doesn't offer the class;
@@ -358,7 +366,8 @@ src/features/vehicles/
 1. The list shows only vehicles registered to the active branch; switching branch refetches.
 2. Registering `caa 3250` stores `CAA-3250`. `CAA3250` afterwards fails with "Already registered".
    `WP CAA-3250` shows the province hint.
-3. The class select offers only the branch's offered classes. A branch without a licence shows the
+3. The register dialog's class select offers only the branch's offered classes; the list filter
+   shows the classes present with counts. A branch without a licence shows the
    "add licence first" state.
 4. Front desk, instructor and accountant users can edit details, set status and record readings,
    but don't see Register/Retire/Reactivate/Transfer.

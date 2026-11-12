@@ -44,6 +44,7 @@ export interface OdometerReadingResponse {
   sourceType: OdometerSource;
   sourceId: string | null;
   recordedByTenantUserId: string | null;
+  recordedBy: { id: string; fullName: string } | null;
   notes: string | null;
   createdAt: Date;
 }
@@ -96,6 +97,7 @@ export function toOdometerReadingResponse(
     sourceType: reading.sourceType,
     sourceId: reading.sourceId,
     recordedByTenantUserId: reading.recordedByTenantUserId,
+    recordedBy: reading.recordedBy,
     notes: reading.notes,
     createdAt: reading.createdAt,
   };

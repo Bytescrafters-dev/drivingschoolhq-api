@@ -271,6 +271,40 @@ describe('Vehicles (e2e)', () => {
     const listed = await list(owner.token, mainBranchId).expect(200);
     expect(listed.body).toMatchObject({ total: 1, page: 1, pageSize: 20 });
     expect(listed.body.items[0].id).toBe(id);
+    expect(listed.body.classes).toEqual([
+      { code: 'B', name: expect.any(String), count: 1 },
+    ]);
+
+    // The class facet lists every class in the fleet, ignoring the class
+    // filter and paging (status/search still apply).
+    await register(owner.token, mainBranchId, {
+      ...CAR,
+      registrationNumber: 'GM-1234',
+      vehicleClass: 'A',
+    }).expect(201);
+    const filtered = await http()
+      .get('/tenant/vehicles?vehicleClass=b&pageSize=1')
+      .set(bearer(owner.token))
+      .set('X-Branch-Id', mainBranchId)
+      .expect(200);
+    expect(filtered.body.total).toBe(1);
+    expect(
+      filtered.body.classes.map((c: { code: string; count: number }) => [
+        c.code,
+        c.count,
+      ]),
+    ).toEqual([
+      ['A', 1],
+      ['B', 1],
+    ]);
+    const searched = await http()
+      .get('/tenant/vehicles?search=gm')
+      .set(bearer(owner.token))
+      .set('X-Branch-Id', mainBranchId)
+      .expect(200);
+    expect(searched.body.classes.map((c: { code: string }) => c.code)).toEqual([
+      'A',
+    ]);
 
     // Edit: clearing insurance turns into a warning, never a blocker.
     const edited = await http()
@@ -341,6 +375,10 @@ describe('Vehicles (e2e)', () => {
     expect(
       history.body.items.map((r: { sourceType: string }) => r.sourceType),
     ).toEqual(['CORRECTION', 'MANUAL', 'INITIAL']);
+    expect(history.body.items[0].recordedBy).toEqual({
+      id: owner.id,
+      fullName: 'Owner',
+    });
 
     // Retired vehicles are read-only until reactivated.
     await http()

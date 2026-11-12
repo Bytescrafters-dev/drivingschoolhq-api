@@ -94,6 +94,7 @@ export class InMemoryBranchProfileRepository implements BranchProfileRepository 
     const createdAt = new Date(Date.UTC(2026, 0, 1) + this.tick++ * 1000);
     const licence: BranchSchoolLicence = {
       ...input,
+      recordedBy: { id: input.recordedByTenantUserId, fullName: 'Staff' },
       id: randomUUID(),
       createdAt,
       updatedAt: createdAt,

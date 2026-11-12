@@ -20,6 +20,7 @@ export interface BranchLicenceResponse {
   issuedOn: string;
   expiresOn: string;
   recordedByTenantUserId: string;
+  recordedBy: { id: string; fullName: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -52,6 +53,7 @@ export function toBranchLicenceResponse(
     issuedOn: toIsoDate(licence.issuedOn),
     expiresOn: toIsoDate(licence.expiresOn),
     recordedByTenantUserId: licence.recordedByTenantUserId,
+    recordedBy: licence.recordedBy,
     createdAt: licence.createdAt,
     updatedAt: licence.updatedAt,
   };

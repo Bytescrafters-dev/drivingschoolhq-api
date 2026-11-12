@@ -97,6 +97,12 @@ export interface VehicleView {
   canManage: boolean;
 }
 
+/** A class present in a branch's fleet, with its vehicle count. */
+export interface VehicleClassFacet {
+  vehicleClass: VehicleClass;
+  count: number;
+}
+
 /** Selectable statuses; RETIRED goes through retire/reactivate. */
 export type OperationalStatus = Exclude<VehicleStatus, 'RETIRED'>;
 
@@ -142,18 +148,35 @@ export class VehiclesService {
     branch: WorkingBranch,
     filter: VehicleListFilter & { vehicleClass?: string },
     page: { page: number; pageSize: number },
-  ): Promise<{ items: VehicleView[]; total: number }> {
-    const { vehicleClass, ...rest } = filter;
+  ): Promise<{
+    items: VehicleView[];
+    total: number;
+    classes: VehicleClassFacet[];
+  }> {
+    const { vehicleClass, vehicleClassId: _ignored, ...rest } = filter;
     const vehicleClassId = vehicleClass
       ? (await this.catalog.resolveCodes([vehicleClass]))[0]!.id
       : undefined;
-    const { items, total } = await this.vehicles.listForHomeBranch(
-      actor.tenantId,
-      branch.id,
-      { ...rest, vehicleClassId },
-      page,
-    );
-    return { items: await this.views(actor, items), total };
+    const [{ items, total }, counts, catalog] = await Promise.all([
+      this.vehicles.listForHomeBranch(
+        actor.tenantId,
+        branch.id,
+        { ...rest, vehicleClassId },
+        page,
+      ),
+      this.vehicles.classCountsForHomeBranch(actor.tenantId, branch.id, rest),
+      this.catalog.list(),
+    ]);
+    const countById = new Map(counts.map((c) => [c.vehicleClassId, c.count]));
+    return {
+      items: await this.views(actor, items),
+      total,
+      // Every class present in the branch's fleet (status/search applied,
+      // class filter and paging ignored), in DMT order.
+      classes: catalog
+        .filter((c) => countById.has(c.id))
+        .map((c) => ({ vehicleClass: c, count: countById.get(c.id)! })),
+    };
   }
 
   async get(actor: AuthenticatedTenantUser, id: string): Promise<VehicleView> {

@@ -41,6 +41,7 @@ export interface InstructorLicenceResponse {
   issuedOn: string;
   expiresOn: string;
   recordedByTenantUserId: string;
+  recordedBy: { id: string; fullName: string } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -99,6 +100,7 @@ export function toInstructorLicenceResponse(
     issuedOn: toIsoDate(licence.issuedOn),
     expiresOn: toIsoDate(licence.expiresOn),
     recordedByTenantUserId: licence.recordedByTenantUserId,
+    recordedBy: licence.recordedBy,
     createdAt: licence.createdAt,
     updatedAt: licence.updatedAt,
   };

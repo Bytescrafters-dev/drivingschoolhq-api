@@ -58,11 +58,24 @@ export class VehiclesController {
     @Query() query: ListVehiclesQuery,
   ) {
     const { page, pageSize, ...filter } = query;
-    const { items, total } = await this.vehicles.list(actor, branch, filter, {
+    const { items, total, classes } = await this.vehicles.list(
+      actor,
+      branch,
+      filter,
+      { page, pageSize },
+    );
+    return {
+      items: items.map(toVehicleResponse),
+      total,
       page,
       pageSize,
-    });
-    return { items: items.map(toVehicleResponse), total, page, pageSize };
+      /** Classes present in this branch's fleet, for the class filter. */
+      classes: classes.map((c) => ({
+        code: c.vehicleClass.code,
+        name: c.vehicleClass.name,
+        count: c.count,
+      })),
+    };
   }
 
   /** Registers a vehicle to the working branch (X-Branch-Id). */

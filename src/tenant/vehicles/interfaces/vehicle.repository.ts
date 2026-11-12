@@ -70,11 +70,22 @@ export interface OdometerReading {
   sourceType: OdometerSource;
   sourceId: string | null;
   recordedByTenantUserId: string | null;
+  /** Who recorded it (staff names are tenant-internal). */
+  recordedBy: { id: string; fullName: string } | null;
   notes: string | null;
   createdAt: Date;
 }
 
-export type NewOdometerReading = Omit<OdometerReading, 'id' | 'createdAt'>;
+export type NewOdometerReading = Omit<
+  OdometerReading,
+  'id' | 'createdAt' | 'recordedBy'
+>;
+
+/** Vehicles per class (for list filters). */
+export interface VehicleClassCount {
+  vehicleClassId: string;
+  count: number;
+}
 
 /**
  * Vehicles and odometer history. Every operation is tenant-scoped; callers
@@ -91,6 +102,12 @@ export interface VehicleRepository {
   findById(tenantId: string, id: string): Promise<Vehicle | null>;
   /** Locks the vehicle row (FOR UPDATE) and returns it. */
   lockById(tenantId: string, id: string): Promise<Vehicle | null>;
+  /** Vehicle counts per class for the branch, ignoring any class filter. */
+  classCountsForHomeBranch(
+    tenantId: string,
+    branchId: string,
+    filter: Omit<VehicleListFilter, 'vehicleClassId'>,
+  ): Promise<VehicleClassCount[]>;
   /** Non-retired TENANT_OWNED vehicles: the MAX_VEHICLES count. */
   countFleet(tenantId: string): Promise<number>;
   /** Throws VEHICLE_REGISTRATION_TAKEN on a duplicate registration. */

@@ -12,6 +12,7 @@ import type {
   NewVehicle,
   OdometerReading,
   Vehicle,
+  VehicleClassCount,
   VehicleDetails,
   VehicleListFilter,
   VehicleRepository,
@@ -52,6 +53,7 @@ const READING_SELECT = {
   sourceType: true,
   sourceId: true,
   recordedByTenantUserId: true,
+  recordedBy: { select: { id: true, fullName: true } },
   notes: true,
   createdAt: true,
 } as const satisfies Prisma.VehicleOdometerReadingSelect;
@@ -114,6 +116,24 @@ export class PrismaVehicleRepository implements VehicleRepository {
       this.tx.client.vehicle.count({ where }),
     ]);
     return { items, total };
+  }
+
+  async classCountsForHomeBranch(
+    tenantId: string,
+    branchId: string,
+    filter: Omit<VehicleListFilter, 'vehicleClassId'>,
+  ): Promise<VehicleClassCount[]> {
+    const groups = await this.tx.client.vehicle.groupBy({
+      by: ['vehicleClassId'],
+      where: {
+        AND: [{ tenantId, homeBranchId: branchId }, ...filterWhere(filter)],
+      },
+      _count: { _all: true },
+    });
+    return groups.map((g) => ({
+      vehicleClassId: g.vehicleClassId,
+      count: g._count._all,
+    }));
   }
 
   findById(tenantId: string, id: string): Promise<Vehicle | null> {

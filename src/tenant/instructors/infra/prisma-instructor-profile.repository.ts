@@ -27,6 +27,7 @@ const LICENCE_SELECT = {
   issuedOn: true,
   expiresOn: true,
   recordedByTenantUserId: true,
+  recordedBy: { select: { id: true, fullName: true } },
   createdAt: true,
   updatedAt: true,
 } as const satisfies Prisma.InstructorLicenceSelect;
