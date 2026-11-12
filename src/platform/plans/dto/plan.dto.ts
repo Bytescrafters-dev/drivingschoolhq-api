@@ -23,7 +23,7 @@ import {
   PricePlanStatus,
 } from '../../../generated/prisma/enums.js';
 import { Trim } from '../../../common/validation/validation-pipe.js';
-import { LKR_AMOUNT_PATTERN } from '../common/money.js';
+import { LKR_AMOUNT_PATTERN } from '../../../common/money/lkr.js';
 
 const AMOUNT_MESSAGE =
   'amount must be a decimal string in LKR with at most 2 decimals, e.g. "5000.00"';

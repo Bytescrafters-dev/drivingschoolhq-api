@@ -1,6 +1,7 @@
 import { toIsoDate } from '../../../common/time/calendar-date.js';
 import type {
   BranchStatus,
+  MaintenanceType,
   OdometerSource,
   TransmissionType,
   VehicleOwnershipType,
@@ -31,10 +32,21 @@ export interface VehicleResponse {
     expiresOn: string | null;
   };
   readiness: VehicleReadiness;
+  /** Against the latest service plan; null when no record sets one. */
+  service: VehicleServiceResponse | null;
   canOperate: boolean;
   canManage: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface VehicleServiceResponse {
+  lastServiceAt: Date;
+  lastServiceType: MaintenanceType;
+  nextServiceDate: string | null;
+  nextServiceOdometerKm: number | null;
+  daysUntilService: number | null;
+  kmUntilService: number | null;
 }
 
 export interface OdometerReadingResponse {
@@ -80,6 +92,16 @@ export function toVehicleResponse(view: VehicleView): VehicleResponse {
       expiresOn: isoOrNull(v.insuranceExpiresOn),
     },
     readiness: view.readiness,
+    service: view.service
+      ? {
+          lastServiceAt: view.service.lastServiceAt,
+          lastServiceType: view.service.lastServiceType,
+          nextServiceDate: isoOrNull(view.service.nextServiceDate),
+          nextServiceOdometerKm: view.service.nextServiceOdometerKm,
+          daysUntilService: view.service.daysUntilService,
+          kmUntilService: view.service.kmUntilService,
+        }
+      : null,
     canOperate: view.canOperate,
     canManage: view.canManage,
     createdAt: v.createdAt,

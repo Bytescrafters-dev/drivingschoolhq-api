@@ -68,6 +68,35 @@ describe('evaluateVehicleReadiness', () => {
     ]);
   });
 
+  it('passes service warnings through without blocking', () => {
+    const readiness = evaluateVehicleReadiness(
+      input({
+        service: {
+          lastServiceAt: new Date('2026-06-01T00:00:00.000Z'),
+          lastServiceType: 'ROUTINE_SERVICE',
+          nextServiceDate: null,
+          nextServiceOdometerKm: 55_000,
+          daysUntilService: null,
+          kmUntilService: 300,
+        },
+      }),
+      TODAY,
+    );
+    expect(readiness).toEqual({
+      usable: true,
+      blockers: [],
+      warnings: [
+        {
+          code: 'SERVICE_DUE_SOON',
+          dueOn: null,
+          dueAtKm: 55_000,
+          daysLeft: null,
+          kmLeft: 300,
+        },
+      ],
+    });
+  });
+
   it('does not nag about documents of a retired vehicle', () => {
     expect(
       evaluateVehicleReadiness(

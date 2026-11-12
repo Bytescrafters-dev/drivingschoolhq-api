@@ -51,6 +51,14 @@ import {
   type VehicleListFilter,
   type VehicleRepository,
 } from './interfaces/vehicle.repository.js';
+import {
+  MAINTENANCE_REPOSITORY,
+  type MaintenanceRepository,
+} from './maintenance/interfaces/maintenance.repository.js';
+import {
+  type ServiceStatus,
+  serviceStatus,
+} from './maintenance/service-plan.js';
 import { parseRegistrationNumber } from './registration-number.js';
 import {
   evaluateVehicleReadiness,
@@ -91,6 +99,8 @@ export interface VehicleView {
   vehicle: Vehicle;
   vehicleClass: VehicleClass;
   readiness: VehicleReadiness;
+  /** Against the service plan from maintenance records (null: no plan). */
+  service: ServiceStatus | null;
   /** May edit details, set status and record odometer readings. */
   canOperate: boolean;
   /** May retire, reactivate or transfer it. */
@@ -132,6 +142,8 @@ export class VehiclesService {
     @Inject(BRANCH_REPOSITORY) private readonly branches: BranchRepository,
     @Inject(BRANCH_PROFILE_REPOSITORY)
     private readonly branchProfiles: BranchProfileRepository,
+    @Inject(MAINTENANCE_REPOSITORY)
+    private readonly maintenance: MaintenanceRepository,
     @Inject(TENANT_CONTEXT_REPOSITORY)
     private readonly tenants: TenantContextRepository,
     private readonly branchCapability: BranchCapabilityService,
@@ -180,11 +192,7 @@ export class VehiclesService {
   }
 
   async get(actor: AuthenticatedTenantUser, id: string): Promise<VehicleView> {
-    const vehicle = await this.vehicles.findById(actor.tenantId, id);
-    if (!vehicle || !(await this.canSee(actor, vehicle))) {
-      throw vehicleNotFound();
-    }
-    return this.view(actor, vehicle);
+    return this.view(actor, await this.findVisible(actor, id));
   }
 
   /** Registers a TENANT_OWNED vehicle whose home branch is the working branch. */
@@ -519,10 +527,7 @@ export class VehiclesService {
     id: string,
     page: { page: number; pageSize: number },
   ): Promise<{ items: OdometerReading[]; total: number }> {
-    const vehicle = await this.vehicles.findById(actor.tenantId, id);
-    if (!vehicle || !(await this.canSee(actor, vehicle))) {
-      throw vehicleNotFound();
-    }
+    await this.findVisible(actor, id);
     return this.vehicles.listOdometerReadings(actor.tenantId, id, page);
   }
 
@@ -552,7 +557,7 @@ export class VehiclesService {
   }
 
   /** Locks a vehicle that day-to-day work may change: not retired, home ACTIVE. */
-  private async lockWorkable(
+  async lockWorkable(
     actor: AuthenticatedTenantUser,
     id: string,
   ): Promise<Vehicle> {
@@ -690,7 +695,20 @@ export class VehiclesService {
     return (await this.vehicles.findById(vehicle.tenantId, vehicle.id))!;
   }
 
-  private async view(
+  /** A vehicle the actor can see, or VEHICLE_NOT_FOUND. */
+  async findVisible(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<Vehicle> {
+    const vehicle = await this.vehicles.findById(actor.tenantId, id);
+    if (!vehicle || !(await this.canSee(actor, vehicle))) {
+      throw vehicleNotFound();
+    }
+    return vehicle;
+  }
+
+  /** The vehicle as the actor sees it (readiness, service, flags). */
+  async view(
     actor: AuthenticatedTenantUser,
     vehicle: Vehicle,
   ): Promise<VehicleView> {
@@ -707,9 +725,13 @@ export class VehiclesService {
         vehicles.flatMap((v) => (v.homeBranchId ? [v.homeBranchId] : [])),
       ),
     ];
-    const [classes, states] = await Promise.all([
+    const [classes, states, plans] = await Promise.all([
       this.catalog.list(),
       this.branchProfiles.states(actor.tenantId, branchIds),
+      this.maintenance.servicePlans(
+        actor.tenantId,
+        vehicles.map((v) => v.id),
+      ),
     ]);
     const today = businessToday(this.clock.now());
     const canOperate = tenantRoleHasPermissions(actor.role, [
@@ -724,6 +746,11 @@ export class VehiclesService {
         : [];
       const homeActive = vehicle.homeBranch?.status === BranchStatus.ACTIVE;
       const retired = vehicle.status === VehicleStatus.RETIRED;
+      const service = serviceStatus(
+        plans.get(vehicle.id) ?? null,
+        vehicle.currentOdometerKm,
+        today,
+      );
       return {
         vehicle,
         vehicleClass: classes.find((c) => c.id === vehicle.vehicleClassId)!,
@@ -733,9 +760,11 @@ export class VehiclesService {
             classOffered: offered.includes(vehicle.vehicleClassId),
             revenueLicenceExpiresOn: vehicle.revenueLicenceExpiresOn,
             insuranceExpiresOn: vehicle.insuranceExpiresOn,
+            service,
           },
           today,
         ),
+        service,
         canOperate: canOperate && homeActive && !retired,
         canManage: canManage && homeActive,
       };

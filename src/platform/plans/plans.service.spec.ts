@@ -17,7 +17,7 @@ import {
 } from '../../../test/support/fakes.js';
 import { InMemoryPlanRepository } from '../../../test/support/plan-fakes.js';
 import { PlatformAuditAction } from '../audit/common/platform-audit-action.js';
-import { normalizeLkrAmount } from './common/money.js';
+import { normalizeLkrAmount } from '../../common/money/lkr.js';
 import type { PlanLimit } from './interfaces/plan.repository.js';
 import { PlansService } from './plans.service.js';
 

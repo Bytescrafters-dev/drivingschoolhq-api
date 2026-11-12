@@ -479,13 +479,14 @@ model TenantUser {
   sessions                   TenantUserSession[]
   auditLogEntries            TenantAuditLog[]
   branchAssignments          TenantUserBranch[]
-  createdBranches            Branch[]                 @relation("BranchCreatedBy")
-  recordedBranchLicences     BranchSchoolLicence[]    @relation("BranchLicenceRecordedBy")
-  instructorProfile          InstructorProfile?       @relation("InstructorProfileUser")
-  createdInstructorProfiles  InstructorProfile[]      @relation("InstructorProfileCreatedBy")
-  recordedInstructorLicences InstructorLicence[]      @relation("InstructorLicenceRecordedBy")
-  createdVehicles            Vehicle[]                @relation("VehicleCreatedBy")
-  recordedOdometerReadings   VehicleOdometerReading[] @relation("OdometerRecordedBy")
+  createdBranches            Branch[]                   @relation("BranchCreatedBy")
+  recordedBranchLicences     BranchSchoolLicence[]      @relation("BranchLicenceRecordedBy")
+  instructorProfile          InstructorProfile?         @relation("InstructorProfileUser")
+  createdInstructorProfiles  InstructorProfile[]        @relation("InstructorProfileCreatedBy")
+  recordedInstructorLicences InstructorLicence[]        @relation("InstructorLicenceRecordedBy")
+  createdVehicles            Vehicle[]                  @relation("VehicleCreatedBy")
+  recordedOdometerReadings   VehicleOdometerReading[]   @relation("OdometerRecordedBy")
+  recordedMaintenance        VehicleMaintenanceRecord[] @relation("MaintenanceRecordedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -821,7 +822,8 @@ model Vehicle {
   createdByTenantUserId String     @db.Uuid
   createdBy             TenantUser @relation("VehicleCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
 
-  odometerReadings VehicleOdometerReading[]
+  odometerReadings   VehicleOdometerReading[]
+  maintenanceRecords VehicleMaintenanceRecord[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -857,6 +859,46 @@ model VehicleOdometerReading {
   @@index([tenantId, vehicleId, recordedAt])
   @@index([tenantId, recordedByTenantUserId])
   @@map("vehicle_odometer_readings")
+}
+
+enum MaintenanceType {
+  ROUTINE_SERVICE
+  REPAIR
+  INSPECTION
+  OTHER
+}
+
+/// Completed maintenance on a tenant-owned vehicle. History: never deleted;
+/// performedAt and odometerKm are fixed after creation (odometer mistakes go
+/// through an odometer correction). The vehicle's service plan is the latest
+/// record that sets a next service date/km. Costs are LKR.
+model VehicleMaintenanceRecord {
+  id                    String          @id @default(uuid()) @db.Uuid
+  tenantId              String          @db.Uuid
+  vehicleId             String          @db.Uuid
+  vehicle               Vehicle         @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+  maintenanceType       MaintenanceType
+  performedAt           DateTime
+  /// Kept as entered; also becomes a MAINTENANCE odometer reading
+  /// (sourceId = this id) when it is the latest reading.
+  odometerKm            Int?
+  description           String
+  serviceProvider       String?
+  cost                  Decimal?        @db.Decimal(12, 2)
+  nextServiceDate       DateTime?       @db.Date
+  nextServiceOdometerKm Int?
+  notes                 String?
+
+  recordedByTenantUserId String     @db.Uuid
+  recordedBy             TenantUser @relation("MaintenanceRecordedBy", fields: [tenantId, recordedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, vehicleId, performedAt])
+  @@index([tenantId, recordedByTenantUserId])
+  @@map("vehicle_maintenance_records")
 }
 
 /// Branches a SELECTED-access tenant user may work in. Composite FKs make an

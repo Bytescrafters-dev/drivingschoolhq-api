@@ -11,6 +11,7 @@ import {
 } from '../../src/generated/prisma/enums.js';
 import type { AuthenticatedTenantUser } from '../../src/tenant/auth/interfaces/authenticated-tenant-user.js';
 import { BranchProfileService } from '../../src/tenant/branches/profile/branch-profile.service.js';
+import { VehicleMaintenanceService } from '../../src/tenant/vehicles/maintenance/vehicle-maintenance.service.js';
 import { VehiclesService } from '../../src/tenant/vehicles/vehicles.service.js';
 import { createTestPrisma, resetDatabase } from '../support/database.js';
 import { META } from '../support/fakes.js';
@@ -36,6 +37,7 @@ describe('Vehicle persistence (real database)', () => {
   let moduleRef: TestingModule;
   let service: VehiclesService;
   let branchProfiles: BranchProfileService;
+  let maintenance: VehicleMaintenanceService;
 
   beforeAll(async () => {
     prisma = createTestPrisma();
@@ -45,6 +47,7 @@ describe('Vehicle persistence (real database)', () => {
     await moduleRef.init();
     service = moduleRef.get(VehiclesService);
     branchProfiles = moduleRef.get(BranchProfileService);
+    maintenance = moduleRef.get(VehicleMaintenanceService);
   });
 
   afterAll(async () => {
@@ -310,5 +313,96 @@ describe('Vehicle persistence (real database)', () => {
       ['MANUAL', 250],
       ['CORRECTION', 220],
     ]);
+  });
+
+  it('stores a maintenance record with its MAINTENANCE reading atomically', async () => {
+    const { tenant, actor, branch } = await school();
+    const { vehicle } = await service.create(
+      actor,
+      branch,
+      { ...CAR, initialOdometerKm: 1000 },
+      META,
+    );
+    const { record } = await maintenance.record(
+      actor,
+      vehicle.id,
+      {
+        maintenanceType: 'ROUTINE_SERVICE',
+        description: 'Service',
+        odometerKm: 1500,
+        cost: '0012.5',
+        nextServiceOdometerKm: 6500,
+      },
+      META,
+    );
+    const stored = await prisma.vehicleMaintenanceRecord.findUniqueOrThrow({
+      where: { id: record.id },
+    });
+    expect(stored.cost?.toFixed(2)).toBe('12.50');
+    const reading = await prisma.vehicleOdometerReading.findFirstOrThrow({
+      where: { vehicleId: vehicle.id, sourceType: 'MAINTENANCE' },
+    });
+    expect(reading).toMatchObject({ sourceId: record.id, readingKm: 1500 });
+    expect(
+      (await prisma.vehicle.findUniqueOrThrow({ where: { id: vehicle.id } }))
+        .currentOdometerKm,
+    ).toBe(1500);
+
+    // A rejected record leaves neither a record nor a reading behind.
+    await expect(
+      maintenance.record(
+        actor,
+        vehicle.id,
+        { maintenanceType: 'REPAIR', description: 'x', odometerKm: 1200 },
+        META,
+      ),
+    ).rejects.toMatchObject({ code: 'ODOMETER_DECREASE' });
+    expect(
+      await prisma.vehicleMaintenanceRecord.count({
+        where: { tenantId: tenant.id },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.vehicleOdometerReading.count({
+        where: { vehicleId: vehicle.id },
+      }),
+    ).toBe(2);
+  });
+
+  it('refuses cross-tenant and negative maintenance data in the database', async () => {
+    const a = await school();
+    const b = await school();
+    const { vehicle } = await service.create(a.actor, a.branch, CAR, META);
+    const base = {
+      vehicleId: vehicle.id,
+      maintenanceType: 'REPAIR' as const,
+      performedAt: new Date(),
+      description: 'x',
+    };
+    await expect(
+      prisma.vehicleMaintenanceRecord.create({
+        data: {
+          ...base,
+          tenantId: b.tenant.id,
+          recordedByTenantUserId: b.owner.id,
+        },
+      }),
+    ).rejects.toThrow();
+    for (const extra of [
+      { cost: '-1' },
+      { odometerKm: -5 },
+      { nextServiceOdometerKm: -5 },
+    ]) {
+      await expect(
+        prisma.vehicleMaintenanceRecord.create({
+          data: {
+            ...base,
+            ...extra,
+            tenantId: a.tenant.id,
+            recordedByTenantUserId: a.owner.id,
+          },
+        }),
+      ).rejects.toThrow();
+    }
   });
 });

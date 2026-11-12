@@ -15,7 +15,7 @@ import {
 } from '../audit/common/platform-audit-action.js';
 import type { AuditMetadata } from '../audit/interfaces/platform-audit.repository.js';
 import { PlatformAuditService } from '../audit/platform-audit.service.js';
-import { normalizeLkrAmount } from '../plans/common/money.js';
+import { normalizeLkrAmount } from '../../common/money/lkr.js';
 import { PlansService } from '../plans/plans.service.js';
 import { addDays, currentPeriod } from './common/billing-period.js';
 import {

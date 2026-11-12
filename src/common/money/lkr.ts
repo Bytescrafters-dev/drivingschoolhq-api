@@ -1,7 +1,7 @@
-import { AppError } from '../../../common/errors/app-error.js';
+import { AppError } from '../errors/app-error.js';
 
 /**
- * All platform amounts are LKR, stored as NUMERIC(12,2) and exchanged as
+ * All amounts (platform and tenant) are LKR, stored as NUMERIC(12,2) and exchanged as
  * decimal strings (never JS floats) so no precision is lost.
  */
 

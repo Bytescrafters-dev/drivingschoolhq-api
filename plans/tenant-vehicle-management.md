@@ -1,4 +1,4 @@
-# Frontend plan — Tenant dashboard: vehicles (fleet, compliance and odometer)
+# Frontend plan — Tenant dashboard: vehicles (fleet, compliance, odometer and maintenance)
 
 **Audience:** the frontend agent building the tenant (driving-school) dashboard (`../drivingschoolhq`).
 
@@ -10,17 +10,19 @@
   banner pattern (reuse it).
 
 This doc adds a **Vehicles** page for the active branch's fleet: register, edit, status,
-retire/reactivate, transfer, revenue licence and insurance, and the odometer history.
+retire/reactivate, transfer, revenue licence and insurance, the odometer history and the
+**maintenance history** with service-due warnings (§9).
 
-**Backend:** branch `feat/tenancy-plans-subscriptions-auth` (`src/tenant/vehicles/`), chunk 8c-1.
+**Backend:** branch `feat/tenancy-plans-subscriptions-auth` (`src/tenant/vehicles/`), chunks 8c-1 (fleet) and 8c-2
+(maintenance, `src/tenant/vehicles/maintenance/`).
 
 **All calls go through the BFF:** `apiFetch('/api/proxy/<backend path>')`. The list and register
 endpoints are **branch-scoped** (send `X-Branch-Id`).
 
 **Error shape:** `{ statusCode, code, message }`; switch on `code`.
 
-**Not in this chunk:** maintenance records (8c-2); internal loans, external rental-in and
-rental-out (8c-3); training usage.
+**Not in these chunks:** internal loans, external rental-in and rental-out (8c-3); training
+usage.
 
 ---
 
@@ -80,11 +82,11 @@ Vehicle  = one physical vehicle known to the school (never duplicated)
 | `VehicleStatus` | `ACTIVE`, `MAINTENANCE`, `UNAVAILABLE`, `RETIRED` |
 | `VehicleOwnershipType` | `TENANT_OWNED`, `EXTERNAL` |
 | `TransmissionType` | `MANUAL`, `AUTOMATIC` |
-| `OdometerSource` | `INITIAL`, `MANUAL`, `CORRECTION`, `MAINTENANCE`, `TRAINING_SESSION_START`, `TRAINING_SESSION_END`, `INTERNAL_LOAN_HANDOVER`, `INTERNAL_LOAN_RETURN`, `RENTAL_IN_HANDOVER`, `RENTAL_IN_RETURN`, `RENTAL_OUT_HANDOVER`, `RENTAL_OUT_RETURN` (only the first three occur now) |
+| `OdometerSource` | `INITIAL`, `MANUAL`, `CORRECTION`, `MAINTENANCE`, `TRAINING_SESSION_START`, `TRAINING_SESSION_END`, `INTERNAL_LOAN_HANDOVER`, `INTERNAL_LOAN_RETURN`, `RENTAL_IN_HANDOVER`, `RENTAL_IN_RETURN`, `RENTAL_OUT_HANDOVER`, `RENTAL_OUT_RETURN` (`INITIAL`, `MANUAL`, `CORRECTION` and `MAINTENANCE` occur now) |
 
 Labels for the odometer sources:
-- **Current sources:** Initial reading, Manual reading, Correction.
-- **The others:** Maintenance, Training start/end, Loan handover/return, Rental-in
+- **Current sources:** Initial reading, Manual reading, Correction, Maintenance.
+- **The others:** Training start/end, Loan handover/return, Rental-in
   handover/return, Rental-out handover/return.
 
 ---
@@ -149,6 +151,7 @@ type Vehicle = {
   revenueLicence: { number: string | null; expiresOn: string | null };          // YYYY-MM-DD
   insurance: { provider: string | null; policyNumber: string | null; expiresOn: string | null };
   readiness: VehicleReadiness;
+  service: VehicleService | null;          // §9; null until a record sets a next service
   canOperate: boolean;
   canManage: boolean;
   createdAt: string;
@@ -170,6 +173,7 @@ type VehicleReadiness = {
     | { code: 'INSURANCE_NOT_RECORDED' }
     | { code: 'INSURANCE_EXPIRED'; expiredOn: string }
     | { code: 'INSURANCE_EXPIRING'; expiresOn: string; daysLeft: number }
+    | ServiceWarning                        // §9
   )[];
 };
 
@@ -338,6 +342,8 @@ Compliance expiry never causes an error.
 ### Invalidation
 - After any mutation, invalidate `['vehicles', branchId]` (every branch, so transfers refresh both
   lists), `['vehicle', id]` and `['vehicle-odometer', id]`.
+- After a maintenance change, also invalidate `['vehicle-maintenance', id]`. Recording maintenance
+  with a km can update the odometer and the service warnings.
 - After branch-profile changes, invalidate `['vehicles']`: the `VEHICLE_CLASS_NOT_OFFERED` flags
   may change.
 
@@ -354,6 +360,8 @@ src/features/vehicles/
 ├── EditVehicleDialog.tsx
 ├── OdometerCard.tsx           record / correct / history
 ├── TransferVehicleDialog.tsx
+├── MaintenanceCard.tsx        history table + record/edit dialogs (§9)
+├── ServiceStatusChip.tsx      next service / due soon / overdue
 └── badges.tsx                 VehicleStatusBadge, ComplianceChip
 ```
 - **Reuse:** `ReadinessBanner` and the vehicle-class chips from the branch profile feature.
@@ -388,9 +396,170 @@ src/features/vehicles/
 ---
 
 ## 8. Not available yet
-- **Maintenance records:** service/repair history and next service date/km (8c-2).
 - **Internal loans:** between branches (the home branch loses the vehicle during a loan).
 - **External rental-in:** vehicles (`EXTERNAL`) and rental-out, with availability conflicts (8c-3).
 - **Training usage:** vehicle in-use state and distance per branch.
 - **Platform admin:** vehicle usage against `MAX_VEHICLES`.
+- **Maintenance extras:** service reminders by SMS/email, scheduled (future) downtime, parts, fuel,
+  and maintenance cost accounting.
 - **Suspension:** blocking writes of suspended schools (a separate cross-cutting chunk).
+
+---
+
+## 9. Maintenance (chunk 8c-2)
+
+### Concepts
+```text
+VehicleMaintenanceRecord  = completed work on one of the school's own vehicles
+ ├── maintenanceType   ROUTINE_SERVICE | REPAIR | INSPECTION | OTHER
+ ├── performedAt       when it was done (date-time, not in the future)
+ ├── odometerKm?       km at the time (fixed after creation)
+ ├── description · serviceProvider? · cost? (LKR) · notes?
+ └── nextServiceDate? · nextServiceOdometerKm?   → the vehicle's service plan
+```
+
+- **Who:** every role (`VEHICLES_OPERATE`) records and edits maintenance, on vehicles of branches
+  they work in. Anyone with `VEHICLES_VIEW` reads it. Retired vehicles and vehicles of closed
+  branches are read-only.
+- **Records are history:**
+  - never deleted;
+  - `performedAt` and `odometerKm` can't change after creation;
+  - other fields can be edited. Fix a wrong km with an odometer **correction**.
+- **Odometer link:**
+  - **Most recent event:** if the record is the vehicle's most recent event (`performedAt` not
+    before the latest odometer reading), its km becomes a **Maintenance** odometer reading and the
+    current odometer. The response's `odometerRecorded` is then `true`.
+  - **Lower km:** a km below the current odometer at that point is rejected (`ODOMETER_DECREASE`).
+  - **Backdated record:** an older `performedAt` keeps the km on the record only;
+    `odometerRecorded` is `false` and the odometer is unchanged.
+- **Status:** recording maintenance never changes the vehicle status. Setting **Maintenance** status
+  is still a separate action; suggest it in the UI but don't do it automatically.
+- **Service plan:** the vehicle's next service comes from the **latest record that sets a next
+  service date and/or km**. A later repair without those fields keeps the existing plan.
+- **Service warnings only warn; nothing is blocked. Retired vehicles get none:**
+  - **Due soon:** within **14 days** of the due date or **500 km** of the due km.
+  - **Overdue:** the due date has passed, or the current km has reached the due km.
+
+### Endpoints
+| Method | Path | Permission | Body | Response |
+|---|---|---|---|---|
+| GET | `/tenant/vehicles/:id/maintenance?type=&page=&pageSize=` | VIEW | — | `{ items: MaintenanceRecord[], total, page, pageSize }` (newest first) |
+| POST | `/tenant/vehicles/:id/maintenance` | OPERATE | `CreateMaintenanceBody` | `201 { record: MaintenanceRecord, vehicle: Vehicle, odometerRecorded: boolean }` |
+| PATCH | `/tenant/vehicles/:id/maintenance/:recordId` | OPERATE | `UpdateMaintenanceBody` | `200 { record: MaintenanceRecord, vehicle: Vehicle }` |
+
+- **The returned `vehicle`** carries the updated `currentOdometerKm`, `service` and `readiness`.
+  Use it to refresh the vehicle without another request.
+- **No-op edits:** a PATCH that changes nothing returns `200` without an audit entry.
+
+### Types
+```ts
+type MaintenanceType = 'ROUTINE_SERVICE' | 'REPAIR' | 'INSPECTION' | 'OTHER';
+
+type MaintenanceRecord = {
+  id: string;
+  vehicleId: string;
+  maintenanceType: MaintenanceType;
+  performedAt: string;                    // ISO date-time
+  odometerKm: number | null;
+  description: string;
+  serviceProvider: string | null;
+  cost: string | null;                    // LKR, 2 decimals, e.g. "15000.00"
+  nextServiceDate: string | null;         // YYYY-MM-DD
+  nextServiceOdometerKm: number | null;
+  notes: string | null;
+  recordedBy: { id: string; fullName: string } | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type CreateMaintenanceBody = {
+  maintenanceType: MaintenanceType;
+  description: string;                    // 1–1000
+  performedAt?: string;                   // ISO date-time, default now, not in the future
+  odometerKm?: number;                    // 0 … 9,999,999
+  serviceProvider?: string;               // ≤ 100
+  cost?: string;                          // LKR decimal string, ≤ 2 decimals ("15000", "15000.50")
+  nextServiceDate?: string;               // YYYY-MM-DD, after the maintenance date
+  nextServiceOdometerKm?: number;         // above odometerKm when both are set
+  notes?: string;                         // ≤ 1000
+};
+
+// performedAt and odometerKm are not accepted (400 if sent). null clears optional fields.
+type UpdateMaintenanceBody = Partial<{
+  maintenanceType: MaintenanceType;
+  description: string;
+  serviceProvider: string | null;
+  cost: string | null;
+  nextServiceDate: string | null;
+  nextServiceOdometerKm: number | null;
+  notes: string | null;
+}>;
+
+type VehicleService = {
+  lastServiceAt: string;                  // the record that set the plan
+  lastServiceType: MaintenanceType;
+  nextServiceDate: string | null;         // YYYY-MM-DD
+  nextServiceOdometerKm: number | null;
+  daysUntilService: number | null;        // negative when overdue
+  kmUntilService: number | null;          // negative when overdue; null without a current odometer
+};
+
+type ServiceWarning =
+  | { code: 'SERVICE_DUE_SOON'; dueOn: string | null; dueAtKm: number | null;
+      daysLeft: number | null; kmLeft: number | null }      // the matching side is set
+  | { code: 'SERVICE_OVERDUE'; dueOn: string | null; dueAtKm: number | null;
+      daysOverdue: number | null; kmOverdue: number | null };
+```
+
+### Errors
+| Code | When | UI |
+|---|---|---|
+| `400 MAINTENANCE_IN_FUTURE` | `performedAt` in the future | field error on the date |
+| `400 INVALID_NEXT_SERVICE` | next date not after the maintenance date, or next km not above its km | field error on the next-service field |
+| `400 INVALID_DATE` / `INVALID_AMOUNT` | impossible date / bad cost | field error |
+| `404 VEHICLE_NOT_FOUND` | vehicle you can't reach | "Vehicle not found" |
+| `404 MAINTENANCE_RECORD_NOT_FOUND` | stale record id | refetch the history |
+| `409 VEHICLE_RETIRED` / `BRANCH_CLOSED` | adding or editing on a retired vehicle or closed branch | read-only state |
+| `409 ODOMETER_DECREASE` | a current-time km below the odometer | inline: "Current is N km. Use Correct reading if the odometer was wrong." |
+
+### Screens
+- **Vehicles list:**
+  - add a **Next service** column: the date and/or km left from `service`, e.g. "in 300 km",
+    "12 days";
+  - show a **Due soon** (yellow) or **Overdue** (red) chip from the `SERVICE_*` warnings;
+  - empty when `service` is null.
+- **Vehicle page — Service summary** (in the readiness area):
+  - last service (type, date) and next service (date / km, with days / km left);
+  - the due-soon/overdue chip;
+  - "No service plan yet" with **Record service** when `service` is null.
+- **Vehicle page — Maintenance card:**
+  - a paginated history table: date, type, description, km, provider, cost (LKR), next service,
+    recorded by;
+  - a type filter;
+  - **Record maintenance** (`canOperate`) opens a dialog with type, description, date/time (default
+    now), km (prefill hint: the current odometer), provider, cost, next service date, next service
+    km and notes;
+  - a row **Edit** (`canOperate`) opens the same dialog, with the date and km read-only and a note:
+    "Fix a wrong km with Correct reading on the Odometer card".
+- **After recording:**
+  - when `odometerRecorded` is false and a km was given, show "Kept on this record only — it was
+    dated before the latest odometer reading";
+  - when the vehicle's status isn't `MAINTENANCE`, optionally offer "Mark as in maintenance?" (a
+    separate status call).
+
+### Acceptance checks
+1. Front desk, instructor and accountant users can record and edit maintenance on their branch's
+   vehicles.
+2. Recording a service at 54,700 km updates the odometer to 54,700, and the odometer history shows
+   a **Maintenance** reading.
+3. A next service 300 km ahead shows **Due soon** ("300 km left"). A later reading past the due km
+   shows **Overdue**. Nothing is disabled.
+4. A repair without next-service fields keeps the previous service plan and warnings.
+5. A current-time km below the odometer shows the decrease message. A backdated record with an older
+   km is saved and shows the "kept on this record only" note.
+6. A next-service km below the record's km, or a next date not after the maintenance date, shows a
+   field error.
+7. Editing a record can't change its date or km. Cost and provider edits save and show the new
+   values.
+8. Retired vehicles show maintenance history read-only.
+9. Costs display as LKR with 2 decimals.

@@ -31,7 +31,7 @@ import {
 } from '../../../common/text/sri-lanka.js';
 import { ISO_DATE_PATTERN } from '../../../common/time/calendar-date.js';
 import { Trim } from '../../../common/validation/validation-pipe.js';
-import { LKR_AMOUNT_PATTERN } from '../../plans/common/money.js';
+import { LKR_AMOUNT_PATTERN } from '../../../common/money/lkr.js';
 import { DS_CODE_MESSAGE, DS_CODE_PATTERN } from '../common/ds-code.js';
 import { MAX_GRACE_PERIOD_DAYS } from '../../subscriptions/subscriptions.service.js';
 

@@ -17,7 +17,7 @@ import {
 } from '../audit/common/platform-audit-action.js';
 import type { AuditMetadata } from '../audit/interfaces/platform-audit.repository.js';
 import { PlatformAuditService } from '../audit/platform-audit.service.js';
-import { normalizeLkrAmount } from './common/money.js';
+import { normalizeLkrAmount } from '../../common/money/lkr.js';
 import {
   PLAN_REPOSITORY,
   type Plan,

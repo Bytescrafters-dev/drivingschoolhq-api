@@ -10,7 +10,7 @@ import {
   Min,
 } from 'class-validator';
 import { Trim } from '../../../common/validation/validation-pipe.js';
-import { LKR_AMOUNT_PATTERN } from '../../plans/common/money.js';
+import { LKR_AMOUNT_PATTERN } from '../../../common/money/lkr.js';
 import { MAX_GRACE_PERIOD_DAYS } from '../../subscriptions/subscriptions.service.js';
 
 /** A plan change taking effect at the next renewal date (no trial). */
