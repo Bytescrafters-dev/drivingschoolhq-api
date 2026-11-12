@@ -487,6 +487,14 @@ model TenantUser {
   createdVehicles            Vehicle[]                  @relation("VehicleCreatedBy")
   recordedOdometerReadings   VehicleOdometerReading[]   @relation("OdometerRecordedBy")
   recordedMaintenance        VehicleMaintenanceRecord[] @relation("MaintenanceRecordedBy")
+  createdVehicleAccesses     BranchVehicleAccess[]      @relation("VehicleAccessCreatedBy")
+  handedOverVehicleAccesses  BranchVehicleAccess[]      @relation("VehicleAccessHandedOverBy")
+  returnedVehicleAccesses    BranchVehicleAccess[]      @relation("VehicleAccessReturnedBy")
+  cancelledVehicleAccesses   BranchVehicleAccess[]      @relation("VehicleAccessCancelledBy")
+  createdRentalOuts          VehicleRentalOut[]         @relation("RentalOutCreatedBy")
+  handedOverRentalOuts       VehicleRentalOut[]         @relation("RentalOutHandedOverBy")
+  returnedRentalOuts         VehicleRentalOut[]         @relation("RentalOutReturnedBy")
+  cancelledRentalOuts        VehicleRentalOut[]         @relation("RentalOutCancelledBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -593,6 +601,9 @@ model Branch {
   licences        BranchSchoolLicence[] @relation("BranchLicences")
   offeredClasses  BranchVehicleClass[]
   homeVehicles    Vehicle[]             @relation("VehicleHomeBranch")
+  vehicleAccesses BranchVehicleAccess[] @relation("VehicleAccessBranch")
+  lentVehicles    BranchVehicleAccess[] @relation("VehicleAccessLenderBranch")
+  rentalOuts      VehicleRentalOut[]    @relation("RentalOutHomeBranch")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -824,6 +835,8 @@ model Vehicle {
 
   odometerReadings   VehicleOdometerReading[]
   maintenanceRecords VehicleMaintenanceRecord[]
+  accesses           BranchVehicleAccess[]
+  rentalOuts         VehicleRentalOut[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -985,4 +998,145 @@ model TenantAuditLog {
   @@index([tenantId, actorTenantUserId, createdAt])
   @@index([tenantId, targetType, targetId, createdAt])
   @@map("tenant_audit_logs")
+}
+
+/// INTERNAL_LOAN: a school vehicle temporarily used by another branch.
+/// RENTAL_IN: an EXTERNAL vehicle rented from a third party (chunk 8c-3b).
+enum VehicleAccessType {
+  INTERNAL_LOAN
+  RENTAL_IN
+}
+
+/// SCHEDULED → ACTIVE (handover) → COMPLETED (return); SCHEDULED → CANCELLED.
+enum VehicleBookingStatus {
+  SCHEDULED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum RentalRateType {
+  FREE
+  FLAT
+  PER_HOUR
+  PER_DAY
+  PER_KM
+}
+
+/// Temporary use of a vehicle by a branch. Never moves the vehicle's home
+/// branch and never duplicates it. Overlapping open bookings (across this
+/// table and vehicle_rental_outs) are rejected by the service under the
+/// vehicle row lock; status/timestamp consistency, odometer order and the
+/// loan/rental-in column rules are DB CHECKs.
+model BranchVehicleAccess {
+  id             String               @id @default(uuid()) @db.Uuid
+  tenantId       String               @db.Uuid
+  vehicleId      String               @db.Uuid
+  vehicle        Vehicle              @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+  /// The branch using the vehicle.
+  branchId       String               @db.Uuid
+  branch         Branch               @relation("VehicleAccessBranch", fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  accessType     VehicleAccessType
+  /// INTERNAL_LOAN only: the lending (home) branch when booked.
+  lenderBranchId String?              @db.Uuid
+  lenderBranch   Branch?              @relation("VehicleAccessLenderBranch", fields: [tenantId, lenderBranchId], references: [tenantId, id], onDelete: Restrict)
+  status         VehicleBookingStatus @default(SCHEDULED)
+
+  /// Planned period.
+  startsAt DateTime
+  endsAt   DateTime
+
+  /// Actual period and odometer (km also kept as odometer readings with
+  /// sourceId = this id).
+  handedOverAt       DateTime?
+  handoverOdometerKm Int?
+  returnedAt         DateTime?
+  returnOdometerKm   Int?
+  cancelledAt        DateTime?
+  cancelReason       String?
+
+  /// RENTAL_IN only (LKR amounts).
+  provider        String?
+  providerContact String?
+  rateType        RentalRateType?
+  rateAmount      Decimal?        @db.Decimal(12, 2)
+  estimatedAmount Decimal?        @db.Decimal(12, 2)
+  finalAmount     Decimal?        @db.Decimal(12, 2)
+
+  notes String?
+
+  createdByTenantUserId    String      @db.Uuid
+  createdBy                TenantUser  @relation("VehicleAccessCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  handedOverByTenantUserId String?     @db.Uuid
+  handedOverBy             TenantUser? @relation("VehicleAccessHandedOverBy", fields: [tenantId, handedOverByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  returnedByTenantUserId   String?     @db.Uuid
+  returnedBy               TenantUser? @relation("VehicleAccessReturnedBy", fields: [tenantId, returnedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  cancelledByTenantUserId  String?     @db.Uuid
+  cancelledBy              TenantUser? @relation("VehicleAccessCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, vehicleId, status, startsAt])
+  @@index([tenantId, branchId, status, startsAt])
+  @@index([tenantId, lenderBranchId, status, startsAt])
+  @@index([tenantId, createdByTenantUserId])
+  @@map("branch_vehicle_accesses")
+}
+
+/// A school vehicle rented out to an outside party. The agreement is the
+/// commercial source of truth (no payments/accounting yet). Same lifecycle
+/// and conflict rules as BranchVehicleAccess.
+model VehicleRentalOut {
+  id           String               @id @default(uuid()) @db.Uuid
+  tenantId     String               @db.Uuid
+  vehicleId    String               @db.Uuid
+  vehicle      Vehicle              @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+  /// The lending branch when booked (history survives a later transfer).
+  homeBranchId String               @db.Uuid
+  homeBranch   Branch               @relation("RentalOutHomeBranch", fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: Restrict)
+  status       VehicleBookingStatus @default(SCHEDULED)
+
+  renterName      String
+  renterPhone     String?
+  /// NIC or company registration number.
+  renterReference String?
+
+  startsAt DateTime
+  endsAt   DateTime
+
+  handedOverAt       DateTime?
+  handoverOdometerKm Int?
+  returnedAt         DateTime?
+  returnOdometerKm   Int?
+  cancelledAt        DateTime?
+  cancelReason       String?
+
+  /// LKR. estimatedAmount from the planned period (null for PER_KM);
+  /// finalAmount set on return (computed or overridden).
+  rateType        RentalRateType
+  rateAmount      Decimal        @db.Decimal(12, 2)
+  estimatedAmount Decimal?       @db.Decimal(12, 2)
+  finalAmount     Decimal?       @db.Decimal(12, 2)
+
+  notes String?
+
+  createdByTenantUserId    String      @db.Uuid
+  createdBy                TenantUser  @relation("RentalOutCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  handedOverByTenantUserId String?     @db.Uuid
+  handedOverBy             TenantUser? @relation("RentalOutHandedOverBy", fields: [tenantId, handedOverByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  returnedByTenantUserId   String?     @db.Uuid
+  returnedBy               TenantUser? @relation("RentalOutReturnedBy", fields: [tenantId, returnedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  cancelledByTenantUserId  String?     @db.Uuid
+  cancelledBy              TenantUser? @relation("RentalOutCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, vehicleId, status, startsAt])
+  @@index([tenantId, homeBranchId, status, startsAt])
+  @@index([tenantId, createdByTenantUserId])
+  @@map("vehicle_rental_outs")
 }

@@ -5,6 +5,11 @@ import { businessToday } from '../../common/time/calendar-date.js';
 import { VehicleClassCatalogService } from '../../reference-data/vehicle-classes/vehicle-class-catalog.service.js';
 import { BranchCapabilityService } from '../branches/profile/branch-capability.service.js';
 import {
+  currentHolder,
+  holdingBranchId,
+} from './availability/booking-period.js';
+import { VehicleAvailabilityService } from './availability/vehicle-availability.service.js';
+import {
   VEHICLE_REPOSITORY,
   type VehicleRepository,
 } from './interfaces/vehicle.repository.js';
@@ -13,9 +18,10 @@ import { evaluateVehicleReadiness } from './vehicle-readiness.js';
 /**
  * The gate for putting a vehicle into class-dependent work (training,
  * scheduling): the branch must serve the class, then the vehicle must be of
- * that class, usable, and available to the branch. In 8c-1 a vehicle is
- * available only to its home branch; loans, rentals and booking conflicts
- * extend this check later. Compliance expiry never blocks.
+ * that class, usable, and held by the branch right now: its home branch,
+ * or the branch it is on an active loan to (a rented-out vehicle is held by
+ * nobody). Future bookings are checked against session times when training
+ * arrives. Compliance expiry never blocks.
  */
 @Injectable()
 export class VehicleCapabilityService {
@@ -23,6 +29,7 @@ export class VehicleCapabilityService {
     @Inject(VEHICLE_REPOSITORY) private readonly vehicles: VehicleRepository,
     private readonly branches: BranchCapabilityService,
     private readonly catalog: VehicleClassCatalogService,
+    private readonly availability: VehicleAvailabilityService,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -46,7 +53,17 @@ export class VehicleCapabilityService {
         `This vehicle is not a class ${vehicleClass!.code} vehicle`,
       );
     }
-    if (vehicle.homeBranchId !== branchId) {
+    const holder = currentHolder(
+      await this.availability.open(tenantId, vehicleId),
+    );
+    if (holder.kind === 'RENTED_OUT') {
+      throw new AppError(
+        'CONFLICT',
+        'VEHICLE_RENTED_OUT',
+        'This vehicle is rented out right now',
+      );
+    }
+    if (holdingBranchId(vehicle.homeBranchId, holder) !== branchId) {
       throw new AppError(
         'CONFLICT',
         'VEHICLE_NOT_IN_BRANCH',

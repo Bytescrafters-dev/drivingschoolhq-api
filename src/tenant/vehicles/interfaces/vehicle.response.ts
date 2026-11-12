@@ -7,6 +7,10 @@ import type {
   VehicleOwnershipType,
   VehicleStatus,
 } from '../../../generated/prisma/enums.js';
+import {
+  toVehicleBookingResponse,
+  type VehicleBookingResponse,
+} from '../availability/interfaces/vehicle-booking.response.js';
 import type { VehicleReadiness } from '../vehicle-readiness.js';
 import type { VehicleView } from '../vehicles.service.js';
 import type { OdometerReading } from './vehicle.repository.js';
@@ -34,6 +38,15 @@ export interface VehicleResponse {
   readiness: VehicleReadiness;
   /** Against the latest service plan; null when no record sets one. */
   service: VehicleServiceResponse | null;
+  /** The loan/rental that has the vehicle away from home now (null: at home). */
+  usage: VehicleBookingResponse | null;
+  /** The earliest scheduled loan/rental. */
+  nextBooking: VehicleBookingResponse | null;
+  /**
+   * HOME: actor works in the home branch; BORROWER: only in a borrowing
+   * branch; RENTER: an outside vehicle seen by a renting branch.
+   */
+  viewerAccess: 'HOME' | 'BORROWER' | 'RENTER';
   canOperate: boolean;
   canManage: boolean;
   createdAt: Date;
@@ -102,6 +115,11 @@ export function toVehicleResponse(view: VehicleView): VehicleResponse {
           kmUntilService: view.service.kmUntilService,
         }
       : null,
+    usage: view.usage ? toVehicleBookingResponse(view.usage) : null,
+    nextBooking: view.nextBooking
+      ? toVehicleBookingResponse(view.nextBooking)
+      : null,
+    viewerAccess: view.viewerAccess,
     canOperate: view.canOperate,
     canManage: view.canManage,
     createdAt: v.createdAt,

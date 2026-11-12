@@ -20,9 +20,12 @@ import type { AuthenticatedTenantUser } from '../auth/interfaces/authenticated-t
 import { BranchScoped, CurrentBranch } from '../branches/common/decorators.js';
 import type { WorkingBranch } from '../branches/interfaces/working-branch.js';
 import { TenantPermission as P } from '../permissions/tenant-permission.js';
+import { BookingPageQuery } from './availability/dto/booking.dto.js';
+import { toVehicleBookingResponse } from './availability/interfaces/vehicle-booking.response.js';
 import {
   CorrectOdometerDto,
   CreateVehicleDto,
+  ExternalVehicleQuery,
   ListVehiclesQuery,
   PageQuery,
   RecordOdometerDto,
@@ -39,7 +42,9 @@ import { VehiclesService } from './vehicles.service.js';
 
 /**
  * The school's fleet. Everything follows the vehicle's home branch: actors
- * reach only vehicles of branches they work in. VIEW/OPERATE: every role;
+ * reach only vehicles of branches they work in (plus vehicles on an open
+ * loan to such a branch: viewable, and while handed over their status and
+ * odometer can be updated). VIEW/OPERATE: every role;
  * MANAGE (register, retire, reactivate, transfer): owners, admins, branch
  * managers.
  */
@@ -48,7 +53,7 @@ import { VehiclesService } from './vehicles.service.js';
 export class VehiclesController {
   constructor(private readonly vehicles: VehiclesService) {}
 
-  /** Vehicles registered to the working branch (X-Branch-Id). */
+  /** Vehicles of the working branch (X-Branch-Id): its own and borrowed. */
   @Get()
   @BranchScoped()
   @RequireTenantPermissions(P.VEHICLES_VIEW)
@@ -91,6 +96,29 @@ export class VehiclesController {
     return toVehicleResponse(
       await this.vehicles.create(actor, branch, body, meta),
     );
+  }
+
+  /** Outside (rented-in) vehicles matching `search`, for reuse; up to 20. */
+  @Get('external')
+  @RequireTenantPermissions(P.VEHICLES_VIEW)
+  async searchExternal(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Query() query: ExternalVehicleQuery,
+  ) {
+    const found = await this.vehicles.searchExternal(actor, query.search);
+    return {
+      items: found.map(({ vehicle, vehicleClass }) => ({
+        id: vehicle.id,
+        registrationNumber: vehicle.registrationNumber,
+        vehicleClass: { code: vehicleClass.code, name: vehicleClass.name },
+        make: vehicle.make,
+        model: vehicle.model,
+        year: vehicle.year,
+        transmission: vehicle.transmission,
+        hasDualControls: vehicle.hasDualControls,
+        currentOdometerKm: vehicle.currentOdometerKm,
+      })),
+    };
   }
 
   @Get(':id')
@@ -188,6 +216,28 @@ export class VehiclesController {
     return toVehicleResponse(
       await this.vehicles.correctOdometer(actor, id, body, meta),
     );
+  }
+
+  /** Loans and rentals of the vehicle, newest start first. */
+  @Get(':id/bookings')
+  @RequireTenantPermissions(P.VEHICLES_VIEW)
+  async bookings(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: BookingPageQuery,
+  ) {
+    const { items, total } = await this.vehicles.bookings(
+      actor,
+      id,
+      { status: query.status },
+      { page: query.page, pageSize: query.pageSize },
+    );
+    return {
+      items: items.map(toVehicleBookingResponse),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
   }
 
   /** Odometer history, newest first. */

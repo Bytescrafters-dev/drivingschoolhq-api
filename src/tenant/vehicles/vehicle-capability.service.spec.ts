@@ -1,6 +1,7 @@
 import {
   BranchStatus,
   DrivingSchoolGrade,
+  VehicleBookingStatus,
   VehicleOwnershipType,
   VehicleStatus,
 } from '../../generated/prisma/enums.js';
@@ -12,6 +13,12 @@ import { FixedClock, expectAppError } from '../../../test/support/fakes.js';
 import { parseIsoDate } from '../../common/time/calendar-date.js';
 import { VehicleClassCatalogService } from '../../reference-data/vehicle-classes/vehicle-class-catalog.service.js';
 import { BranchCapabilityService } from '../branches/profile/branch-capability.service.js';
+import type { BookingKind } from './availability/booking-period.js';
+import type {
+  VehicleBooking,
+  VehicleBookingRepository,
+} from './availability/interfaces/vehicle-booking.repository.js';
+import { VehicleAvailabilityService } from './availability/vehicle-availability.service.js';
 import type {
   Vehicle,
   VehicleRepository,
@@ -29,13 +36,23 @@ async function setup() {
       return v?.tenantId === tenantId ? v : null;
     },
   } as unknown as VehicleRepository;
+  const bookings: VehicleBooking[] = [];
+  const bookingRepo = {
+    openForVehicles: async (tenantId: string, ids: string[]) =>
+      tenantId === tenantIdOf()
+        ? bookings.filter((b) => ids.includes(b.vehicleId))
+        : [],
+  } as unknown as VehicleBookingRepository;
+  const clock = new FixedClock(new Date('2026-11-11T04:00:00.000Z'));
   const service = new VehicleCapabilityService(
     repo,
     new BranchCapabilityService(branchProfiles, catalog),
     catalog,
-    new FixedClock(new Date('2026-11-11T04:00:00.000Z')),
+    new VehicleAvailabilityService(bookingRepo, clock),
+    clock,
   );
   const tenantId = crypto.randomUUID();
+  const tenantIdOf = () => tenantId;
   const branchId = crypto.randomUUID();
   const otherBranchId = crypto.randomUUID();
   for (const id of [branchId, otherBranchId]) {
@@ -85,7 +102,29 @@ async function setup() {
     return id;
   }
 
-  return { service, tenantId, branchId, otherBranchId, vehicle };
+  /** An ACTIVE booking of the vehicle (loan to `toBranchId`, or rental-out). */
+  function handedOver(
+    vehicleId: string,
+    kind: BookingKind,
+    toBranchId?: string,
+  ) {
+    bookings.push({
+      id: crypto.randomUUID(),
+      kind,
+      vehicleId,
+      status: VehicleBookingStatus.ACTIVE,
+      startsAt: new Date('2026-11-10T00:00:00.000Z'),
+      endsAt: new Date('2026-11-12T00:00:00.000Z'),
+      handedOverAt: new Date('2026-11-10T00:00:00.000Z'),
+      returnedAt: null,
+      cancelledAt: null,
+      branchId: toBranchId ?? null,
+      branch: toBranchId ? { id: toBranchId, name: 'Other' } : null,
+      renterName: toBranchId ? null : 'Renter',
+    });
+  }
+
+  return { service, tenantId, branchId, otherBranchId, vehicle, handedOver };
 }
 
 describe('VehicleCapabilityService.assertUsableAt', () => {
@@ -117,6 +156,50 @@ describe('VehicleCapabilityService.assertUsableAt', () => {
     await expectAppError(
       s.service.assertUsableAt(s.tenantId, s.vehicle(), s.otherBranchId, 'B'),
       'VEHICLE_NOT_IN_BRANCH',
+    );
+  });
+
+  it('follows an active loan: the borrower may use it, the home branch may not', async () => {
+    const s = await setup();
+    const id = s.vehicle();
+    s.handedOver(id, 'INTERNAL_LOAN', s.otherBranchId);
+    await expect(
+      s.service.assertUsableAt(s.tenantId, id, s.otherBranchId, 'B'),
+    ).resolves.toBeUndefined();
+    await expectAppError(
+      s.service.assertUsableAt(s.tenantId, id, s.branchId, 'B'),
+      'VEHICLE_NOT_IN_BRANCH',
+    );
+  });
+
+  it('lets the renting branch use an outside vehicle only while the rental is active', async () => {
+    const s = await setup();
+    const id = s.vehicle({
+      ownershipType: VehicleOwnershipType.EXTERNAL,
+      homeBranchId: null,
+      homeBranch: null,
+    });
+    await expectAppError(
+      s.service.assertUsableAt(s.tenantId, id, s.otherBranchId, 'B'),
+      'VEHICLE_NOT_IN_BRANCH',
+    );
+    s.handedOver(id, 'RENTAL_IN', s.otherBranchId);
+    await expect(
+      s.service.assertUsableAt(s.tenantId, id, s.otherBranchId, 'B'),
+    ).resolves.toBeUndefined();
+    await expectAppError(
+      s.service.assertUsableAt(s.tenantId, id, s.branchId, 'B'),
+      'VEHICLE_NOT_IN_BRANCH',
+    );
+  });
+
+  it('rejects a rented-out vehicle everywhere', async () => {
+    const s = await setup();
+    const id = s.vehicle();
+    s.handedOver(id, 'RENTAL_OUT');
+    await expectAppError(
+      s.service.assertUsableAt(s.tenantId, id, s.branchId, 'B'),
+      'VEHICLE_RENTED_OUT',
     );
   });
 

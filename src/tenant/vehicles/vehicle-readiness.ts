@@ -11,7 +11,13 @@ export type VehicleBlocker =
   | { code: 'VEHICLE_RETIRED' }
   | { code: 'VEHICLE_IN_MAINTENANCE' }
   | { code: 'VEHICLE_UNAVAILABLE' }
-  | { code: 'VEHICLE_CLASS_NOT_OFFERED' };
+  | { code: 'VEHICLE_CLASS_NOT_OFFERED' }
+  /** Another branch has it on an active loan (seen from the home branch). */
+  | { code: 'VEHICLE_ON_LOAN' }
+  /** Rented out to an outside party: no branch can use it. */
+  | { code: 'VEHICLE_RENTED_OUT' }
+  /** An outside vehicle without an active rental-in: nobody has it. */
+  | { code: 'VEHICLE_NOT_ON_RENTAL' };
 
 /**
  * Informational only: keeping the revenue licence and insurance valid and the
@@ -38,6 +44,16 @@ export interface VehicleReadinessInput {
   status: VehicleStatus;
   /** Whether the branch using the vehicle offers its class. */
   classOffered: boolean;
+  /**
+   * Where the vehicle is, from the point of view of the branch asking:
+   * ON_LOAN = another branch has it now; RENTED_OUT = outside the school.
+   */
+  elsewhere?: 'ON_LOAN' | 'RENTED_OUT' | 'NOT_ON_RENTAL' | null;
+  /**
+   * An outside (EXTERNAL) vehicle: its documents are the provider's job, so
+   * missing ones don't warn (expired/expiring dates that were entered do).
+   */
+  external?: boolean;
   revenueLicenceExpiresOn: Date | null;
   insuranceExpiresOn: Date | null;
   /** Against the service plan from maintenance records (null: no plan). */
@@ -52,7 +68,8 @@ const STATUS_BLOCKERS: Partial<Record<VehicleStatus, VehicleBlocker>> = {
 
 /**
  * The single rule for whether a vehicle can take new training at a branch
- * (availability over time arrives with loans, rentals and scheduling).
+ * right now (future bookings are checked against session times when training
+ * arrives).
  * `today` is a calendar date (UTC midnight); documents are valid through
  * their expiry date.
  */
@@ -64,6 +81,13 @@ export function evaluateVehicleReadiness(
   const statusBlocker = STATUS_BLOCKERS[input.status];
   if (statusBlocker) blockers.push(statusBlocker);
   if (!input.classOffered) blockers.push({ code: 'VEHICLE_CLASS_NOT_OFFERED' });
+  if (input.elsewhere === 'ON_LOAN') blockers.push({ code: 'VEHICLE_ON_LOAN' });
+  if (input.elsewhere === 'RENTED_OUT') {
+    blockers.push({ code: 'VEHICLE_RENTED_OUT' });
+  }
+  if (input.elsewhere === 'NOT_ON_RENTAL') {
+    blockers.push({ code: 'VEHICLE_NOT_ON_RENTAL' });
+  }
 
   const warnings: VehicleWarning[] = [];
   if (input.status !== VehicleStatus.RETIRED) {
@@ -72,8 +96,14 @@ export function evaluateVehicleReadiness(
         'REVENUE_LICENCE',
         input.revenueLicenceExpiresOn,
         today,
+        input.external ?? false,
       ),
-      ...documentWarnings('INSURANCE', input.insuranceExpiresOn, today),
+      ...documentWarnings(
+        'INSURANCE',
+        input.insuranceExpiresOn,
+        today,
+        input.external ?? false,
+      ),
       ...serviceWarnings(input.service ?? null),
     );
   }
@@ -84,8 +114,9 @@ function documentWarnings(
   kind: 'REVENUE_LICENCE' | 'INSURANCE',
   expiresOn: Date | null,
   today: Date,
+  external: boolean,
 ): VehicleWarning[] {
-  if (!expiresOn) return [{ code: `${kind}_NOT_RECORDED` }];
+  if (!expiresOn) return external ? [] : [{ code: `${kind}_NOT_RECORDED` }];
   const expiry = licenceExpiry(expiresOn, today);
   if (expiry?.state === 'EXPIRED') {
     return [{ code: `${kind}_EXPIRED`, expiredOn: expiry.expiredOn }];

@@ -23,10 +23,10 @@ import {
 
 /** Plausible range for odometer readings (km). */
 export const MAX_ODOMETER_KM = 9_999_999;
-const MIN_YEAR = 1950;
-const MAX_YEAR = new Date().getUTCFullYear() + 1;
+export const MIN_YEAR = 1950;
+export const MAX_YEAR = new Date().getUTCFullYear() + 1;
 
-const upper = ({ value }: { value: unknown }) =>
+export const upper = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toUpperCase() : value;
 
 class VehicleFieldsDto {
@@ -198,6 +198,14 @@ export class ListVehiclesQuery {
   @MaxLength(100)
   search?: string;
 
+  /**
+   * OWN: registered to the branch; BORROWED: on an active loan to it;
+   * RENTED_IN: outside vehicles on an active rental to it.
+   */
+  @IsOptional()
+  @IsIn(['OWN', 'BORROWED', 'RENTED_IN'])
+  holding?: 'OWN' | 'BORROWED' | 'RENTED_IN';
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -225,4 +233,12 @@ export class PageQuery {
   @Min(1)
   @Max(100)
   pageSize: number = 20;
+}
+
+export class ExternalVehicleQuery {
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }

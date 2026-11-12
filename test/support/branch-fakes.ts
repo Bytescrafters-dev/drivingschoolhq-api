@@ -181,6 +181,17 @@ export class InMemoryBranchRepository implements BranchRepository {
     return this.homeVehicles.get(branchId) ?? 0;
   }
 
+  /** Open loans/rentals-in per borrowing branch id, set by tests. */
+  readonly openVehicleBookings = new Map<string, number>();
+
+  async countOpenVehicleBookings(_tenantId: string, branchId: string) {
+    return this.openVehicleBookings.get(branchId) ?? 0;
+  }
+
+  async lockById(tenantId: string, branchId: string) {
+    return this.findById(tenantId, branchId);
+  }
+
   async findExclusiveUsers(tenantId: string, branchId: string) {
     return (this.users?.rows ?? [])
       .filter(

@@ -54,7 +54,14 @@ export type NewVehicle = VehicleDetails & {
   createdByTenantUserId: string;
 };
 
+/**
+ * OWN: home vehicles of the branch; BORROWED: on an active loan to it;
+ * RENTED_IN: outside vehicles on an active rental to it.
+ */
+export type VehicleHolding = 'OWN' | 'BORROWED' | 'RENTED_IN';
+
 export interface VehicleListFilter {
+  holding?: VehicleHolding;
   status?: VehicleStatus;
   vehicleClassId?: string;
   /** Case-insensitive match on registration number, make or model. */
@@ -92,18 +99,32 @@ export interface VehicleClassCount {
  * have already verified the actor's access to the vehicle's branch.
  */
 export interface VehicleRepository {
-  /** Vehicles whose home branch is `branchId`, by registration number. */
-  listForHomeBranch(
+  /**
+   * Vehicles whose home branch is `branchId`, on an active loan to it, or
+   * rented in by it (per `filter.holding`; all by default), by registration.
+   */
+  listForBranch(
     tenantId: string,
     branchId: string,
     filter: VehicleListFilter,
     page: { page: number; pageSize: number },
   ): Promise<{ items: Vehicle[]; total: number }>;
   findById(tenantId: string, id: string): Promise<Vehicle | null>;
+  /** By canonical registration number (unique per tenant). */
+  findByRegistration(
+    tenantId: string,
+    registrationNumber: string,
+  ): Promise<Vehicle | null>;
+  /** EXTERNAL vehicles whose registration, make or model match, by registration. */
+  searchExternal(
+    tenantId: string,
+    search: string | undefined,
+    limit: number,
+  ): Promise<Vehicle[]>;
   /** Locks the vehicle row (FOR UPDATE) and returns it. */
   lockById(tenantId: string, id: string): Promise<Vehicle | null>;
   /** Vehicle counts per class for the branch, ignoring any class filter. */
-  classCountsForHomeBranch(
+  classCountsForBranch(
     tenantId: string,
     branchId: string,
     filter: Omit<VehicleListFilter, 'vehicleClassId'>,

@@ -10,6 +10,8 @@ import {
 import {
   BranchStatus,
   OdometerSource,
+  VehicleAccessType,
+  VehicleBookingStatus,
   PlanLimitCode,
   type TransmissionType,
   VehicleOwnershipType,
@@ -44,10 +46,23 @@ import {
 import { TenantPermission } from '../permissions/tenant-permission.js';
 import { tenantRoleHasPermissions } from '../permissions/tenant-role-permissions.js';
 import {
+  currentHolder,
+  holdingBranchId,
+  nextScheduled,
+  bookingFlags,
+} from './availability/booking-period.js';
+import type {
+  BookingView,
+  VehicleBooking,
+} from './availability/interfaces/vehicle-booking.repository.js';
+import { VehicleAvailabilityService } from './availability/vehicle-availability.service.js';
+import {
+  type NewOdometerReading,
   type OdometerReading,
   VEHICLE_REPOSITORY,
   type Vehicle,
   type VehicleDetails,
+  type VehicleHolding,
   type VehicleListFilter,
   type VehicleRepository,
 } from './interfaces/vehicle.repository.js';
@@ -59,6 +74,7 @@ import {
   type ServiceStatus,
   serviceStatus,
 } from './maintenance/service-plan.js';
+import { assertNextReading, assertNotInFuture } from './odometer-rules.js';
 import { parseRegistrationNumber } from './registration-number.js';
 import {
   evaluateVehicleReadiness,
@@ -101,9 +117,25 @@ export interface VehicleView {
   readiness: VehicleReadiness;
   /** Against the service plan from maintenance records (null: no plan). */
   service: ServiceStatus | null;
-  /** May edit details, set status and record odometer readings. */
+  /** The booking that has the vehicle away from home right now. */
+  usage: BookingView | null;
+  /** The earliest SCHEDULED loan/rental. */
+  nextBooking: BookingView | null;
+  /**
+   * HOME: the actor works in the home branch (full control). BORROWER: only
+   * in a branch with an open loan of it (view; odometer and status while the
+   * loan is active). RENTER: an outside vehicle, seen by staff of a branch
+   * that rents (or rented) it.
+   */
+  viewerAccess: 'HOME' | 'BORROWER' | 'RENTER';
+  /**
+   * HOME: may edit details, set status and record odometer readings.
+   * BORROWER: may set status and record odometer readings.
+   * RENTER: during an open rental-in, may edit details and compliance, set
+   * status and record readings/corrections.
+   */
   canOperate: boolean;
-  /** May retire, reactivate or transfer it. */
+  /** May retire, reactivate or transfer it, and book loans/rentals. */
   canManage: boolean;
 }
 
@@ -115,9 +147,6 @@ export interface VehicleClassFacet {
 
 /** Selectable statuses; RETIRED goes through retire/reactivate. */
 export type OperationalStatus = Exclude<VehicleStatus, 'RETIRED'>;
-
-/** Allowed clock skew for "now" readings sent by a client. */
-const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 
 /**
  * The school's own fleet (TENANT_OWNED vehicles; external vehicles arrive
@@ -133,7 +162,14 @@ const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
  * - the odometer never moves backwards except through an audited correction,
  *   and the current snapshot always equals the latest accepted reading.
  * Access follows the home branch: actors see and change only vehicles of
- * branches they can work in. Lock order: tenant → vehicle → branch.
+ * branches they can work in. Staff of a branch with an open loan of the
+ * vehicle also see it, and while the loan is active may set its status and
+ * record odometer readings; everything else stays with the home branch.
+ * Retiring or transferring waits until no loan/rental is open. Outside
+ * (EXTERNAL) vehicles come from rentals-in: staff of branches that rent(ed)
+ * them see them; during an open rental the renting branch may edit them;
+ * they never get maintenance, loans, rentals-out, retire or transfer.
+ * Lock order: tenant → vehicle → branch.
  */
 @Injectable()
 export class VehiclesService {
@@ -149,16 +185,23 @@ export class VehiclesService {
     private readonly branchCapability: BranchCapabilityService,
     private readonly catalog: VehicleClassCatalogService,
     private readonly entitlements: TenantEntitlementsService,
+    private readonly availability: VehicleAvailabilityService,
     private readonly audit: TenantAuditService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  /** Vehicles whose home branch is the working branch. */
+  /**
+   * Vehicles of the working branch: its own (home) vehicles and those on an
+   * active loan to it (`holding` narrows to one of them).
+   */
   async list(
     actor: AuthenticatedTenantUser,
     branch: WorkingBranch,
-    filter: VehicleListFilter & { vehicleClass?: string },
+    filter: VehicleListFilter & {
+      vehicleClass?: string;
+      holding?: VehicleHolding;
+    },
     page: { page: number; pageSize: number },
   ): Promise<{
     items: VehicleView[];
@@ -170,18 +213,18 @@ export class VehiclesService {
       ? (await this.catalog.resolveCodes([vehicleClass]))[0]!.id
       : undefined;
     const [{ items, total }, counts, catalog] = await Promise.all([
-      this.vehicles.listForHomeBranch(
+      this.vehicles.listForBranch(
         actor.tenantId,
         branch.id,
         { ...rest, vehicleClassId },
         page,
       ),
-      this.vehicles.classCountsForHomeBranch(actor.tenantId, branch.id, rest),
+      this.vehicles.classCountsForBranch(actor.tenantId, branch.id, rest),
       this.catalog.list(),
     ]);
     const countById = new Map(counts.map((c) => [c.vehicleClassId, c.count]));
     return {
-      items: await this.views(actor, items),
+      items: await this.views(actor, items, branch.id),
       total,
       // Every class present in the branch's fleet (status/search applied,
       // class filter and paging ignored), in DMT order.
@@ -189,6 +232,24 @@ export class VehiclesService {
         .filter((c) => countById.has(c.id))
         .map((c) => ({ vehicleClass: c, count: countById.get(c.id)! })),
     };
+  }
+
+  /**
+   * Outside vehicles of the school matching `search` (for reuse when a
+   * branch rents one again). School-wide: any branch may rent them.
+   */
+  async searchExternal(
+    actor: AuthenticatedTenantUser,
+    search: string | undefined,
+  ): Promise<{ vehicle: Vehicle; vehicleClass: VehicleClass }[]> {
+    const [found, classes] = await Promise.all([
+      this.vehicles.searchExternal(actor.tenantId, search, 20),
+      this.catalog.list(),
+    ]);
+    return found.map((vehicle) => ({
+      vehicle,
+      vehicleClass: classes.find((c) => c.id === vehicle.vehicleClassId)!,
+    }));
   }
 
   async get(actor: AuthenticatedTenantUser, id: string): Promise<VehicleView> {
@@ -205,6 +266,17 @@ export class VehiclesService {
     const details = await this.parseDetails(input);
     return this.tx.run(async () => {
       await this.lockTenant(actor.tenantId);
+      const existing = await this.vehicles.findByRegistration(
+        actor.tenantId,
+        details.registrationNumber,
+      );
+      if (existing?.ownershipType === VehicleOwnershipType.EXTERNAL) {
+        throw new AppError(
+          'CONFLICT',
+          'REGISTRATION_IS_RENTED_VEHICLE',
+          'This registration number belongs to a vehicle the school rents in',
+        );
+      }
       const home = await this.lockActiveBranch(actor, branch.id);
       await this.assertOffered(actor.tenantId, home.id, details.vehicleClassId);
       await this.entitlements.assertCanAdd(
@@ -246,7 +318,10 @@ export class VehiclesService {
     });
   }
 
-  /** Details, compliance and class; the class must be offered at home. */
+  /**
+   * Details, compliance and class; the class must be offered at home (an
+   * outside vehicle: by the branches renting it).
+   */
   async update(
     actor: AuthenticatedTenantUser,
     id: string,
@@ -255,16 +330,18 @@ export class VehiclesService {
   ): Promise<VehicleView> {
     const change = await this.parseChange(input);
     return this.tx.run(async () => {
-      const vehicle = await this.lockWorkable(actor, id);
+      const { vehicle, classBranchIds } = await this.lockEditable(actor, id);
       if (
         change.vehicleClassId &&
         change.vehicleClassId !== vehicle.vehicleClassId
       ) {
-        await this.assertOffered(
-          actor.tenantId,
-          vehicle.homeBranchId!,
-          change.vehicleClassId,
-        );
+        for (const branchId of classBranchIds) {
+          await this.assertOffered(
+            actor.tenantId,
+            branchId,
+            change.vehicleClassId,
+          );
+        }
       }
       const before = detailMetadata(vehicle);
       const after = detailMetadata({ ...vehicle, ...change });
@@ -291,7 +368,7 @@ export class VehiclesService {
     meta: RequestMeta,
   ): Promise<VehicleView> {
     return this.tx.run(async () => {
-      const vehicle = await this.lockWorkable(actor, id);
+      const vehicle = await this.lockOperable(actor, id);
       if (vehicle.status === status) return this.view(actor, vehicle);
       const updated = await this.vehicles.setStatus(
         actor.tenantId,
@@ -317,7 +394,7 @@ export class VehiclesService {
     meta: RequestMeta,
   ): Promise<VehicleView> {
     return this.tx.run(async () => {
-      const vehicle = await this.lockVisible(actor, id);
+      const vehicle = await this.lockOwned(actor, id);
       if (vehicle.status === VehicleStatus.RETIRED) {
         throw new AppError(
           'CONFLICT',
@@ -325,6 +402,7 @@ export class VehiclesService {
           'This vehicle is already retired',
         );
       }
+      await this.availability.assertNoOpenBookings(actor.tenantId, id);
       const updated = await this.vehicles.setStatus(
         actor.tenantId,
         id,
@@ -352,7 +430,7 @@ export class VehiclesService {
   ): Promise<VehicleView> {
     return this.tx.run(async () => {
       await this.lockTenant(actor.tenantId);
-      const vehicle = await this.lockVisible(actor, id);
+      const vehicle = await this.lockOwned(actor, id);
       if (vehicle.status !== VehicleStatus.RETIRED) {
         throw new AppError(
           'CONFLICT',
@@ -399,6 +477,7 @@ export class VehiclesService {
           'The vehicle is already registered to this branch',
         );
       }
+      await this.availability.assertNoOpenBookings(actor.tenantId, id);
       const target = await this.lockActiveBranch(actor, branchId);
       await this.assertOffered(
         actor.tenantId,
@@ -435,37 +514,11 @@ export class VehiclesService {
   ): Promise<VehicleView> {
     const now = this.clock.now();
     const recordedAt = input.recordedAt ? new Date(input.recordedAt) : now;
-    if (recordedAt.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
-      throw new AppError(
-        'BAD_REQUEST',
-        'ODOMETER_IN_FUTURE',
-        'An odometer reading cannot be dated in the future',
-      );
-    }
+    assertOdometerNotInFuture(recordedAt, now);
     return this.tx.run(async () => {
-      const vehicle = await this.lockWorkable(actor, id);
+      const vehicle = await this.lockOperable(actor, id);
       const current = vehicle.currentOdometerKm;
-      if (current !== null && input.readingKm < current) {
-        throw new AppError(
-          'CONFLICT',
-          'ODOMETER_DECREASE',
-          `The odometer cannot go below the current ${current} km; record a correction instead`,
-        );
-      }
-      const latest = await this.vehicles.latestOdometerReading(
-        actor.tenantId,
-        id,
-      );
-      if (latest && recordedAt.getTime() < latest.recordedAt.getTime()) {
-        throw new AppError(
-          'CONFLICT',
-          'ODOMETER_OUT_OF_ORDER',
-          'A reading cannot be dated before the latest recorded reading',
-        );
-      }
-      const reading = await this.vehicles.recordOdometer({
-        tenantId: actor.tenantId,
-        vehicleId: id,
+      const reading = await this.recordReading(vehicle, {
         readingKm: input.readingKm,
         recordedAt,
         sourceType: OdometerSource.MANUAL,
@@ -492,7 +545,7 @@ export class VehiclesService {
     meta: RequestMeta,
   ): Promise<VehicleView> {
     return this.tx.run(async () => {
-      const vehicle = await this.lockWorkable(actor, id);
+      const { vehicle } = await this.lockEditable(actor, id);
       if (vehicle.currentOdometerKm === input.readingKm) {
         return this.view(actor, vehicle);
       }
@@ -522,6 +575,24 @@ export class VehiclesService {
     });
   }
 
+  /** The vehicle's loans and rentals, newest start first. */
+  async bookings(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    filter: { status?: VehicleBookingStatus },
+    page: { page: number; pageSize: number },
+  ): Promise<{ items: BookingView[]; total: number }> {
+    await this.findVisible(actor, id);
+    const { items, total } = await this.availability.history(
+      actor.tenantId,
+      id,
+      filter,
+      page,
+    );
+    const now = this.clock.now();
+    return { items: items.map((b) => bookingView(b, now)), total };
+  }
+
   async odometerHistory(
     actor: AuthenticatedTenantUser,
     id: string,
@@ -531,7 +602,36 @@ export class VehiclesService {
     return this.vehicles.listOdometerReadings(actor.tenantId, id, page);
   }
 
-  private async canSee(
+  /**
+   * A new latest reading for a locked vehicle (manual, or a loan/rental
+   * handover or return): never below the current km (or `minKm`), never
+   * before the latest reading. Updates the current odometer.
+   */
+  async recordReading(
+    vehicle: Vehicle,
+    reading: Omit<NewOdometerReading, 'tenantId' | 'vehicleId'>,
+    minKm?: number | null,
+  ): Promise<OdometerReading> {
+    const latest = await this.vehicles.latestOdometerReading(
+      vehicle.tenantId,
+      vehicle.id,
+    );
+    assertNextReading({
+      readingKm: reading.readingKm,
+      recordedAt: reading.recordedAt,
+      currentKm: vehicle.currentOdometerKm,
+      latestReadingAt: latest?.recordedAt ?? null,
+      minKm,
+    });
+    return this.vehicles.recordOdometer({
+      ...reading,
+      tenantId: vehicle.tenantId,
+      vehicleId: vehicle.id,
+    });
+  }
+
+  /** Whether the actor works in the vehicle's home branch (any status). */
+  private async worksAtHome(
     actor: AuthenticatedTenantUser,
     vehicle: Vehicle,
   ): Promise<boolean> {
@@ -544,16 +644,90 @@ export class VehiclesService {
     );
   }
 
-  /** Locks a vehicle the actor can see (any status, any branch status). */
-  private async lockVisible(
+  /**
+   * Open loans/rentals-in of the vehicle to branches the actor works in
+   * (the branch holds the vehicle while the booking is ACTIVE).
+   */
+  private async borrowerBranches(
+    actor: AuthenticatedTenantUser,
+    vehicle: Vehicle,
+  ): Promise<{ booking: VehicleBooking; branch: Branch }[]> {
+    const held = (
+      await this.availability.open(actor.tenantId, vehicle.id)
+    ).filter((b) => b.kind !== 'RENTAL_OUT' && b.branchId);
+    const found: { booking: VehicleBooking; branch: Branch }[] = [];
+    for (const booking of held) {
+      const branch = await this.branches.findAccessible(
+        viewerOf(actor),
+        booking.branchId!,
+      );
+      if (branch) found.push({ booking, branch });
+    }
+    return found;
+  }
+
+  /**
+   * ACTIVE branches the actor works in that have an open rental-in of this
+   * (EXTERNAL) vehicle: their staff may change it while the rental is open.
+   */
+  private async rentingBranches(
+    actor: AuthenticatedTenantUser,
+    vehicle: Vehicle,
+  ): Promise<Branch[]> {
+    if (vehicle.ownershipType !== VehicleOwnershipType.EXTERNAL) return [];
+    return (await this.borrowerBranches(actor, vehicle))
+      .filter(
+        ({ booking, branch }) =>
+          booking.kind === VehicleAccessType.RENTAL_IN &&
+          branch.status === BranchStatus.ACTIVE,
+      )
+      .map(({ branch }) => branch);
+  }
+
+  private async canSee(
+    actor: AuthenticatedTenantUser,
+    vehicle: Vehicle,
+  ): Promise<boolean> {
+    if (await this.worksAtHome(actor, vehicle)) return true;
+    if ((await this.borrowerBranches(actor, vehicle)).length > 0) return true;
+    if (vehicle.ownershipType !== VehicleOwnershipType.EXTERNAL) return false;
+    // Outside vehicles: staff of any branch that has rented it, ever.
+    for (const branchId of await this.availability.rentalInBranchIds(
+      actor.tenantId,
+      vehicle.id,
+    )) {
+      if (await this.branches.findAccessible(viewerOf(actor), branchId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The error for a visible vehicle the actor may not change this way. */
+  private async notChangeable(
+    actor: AuthenticatedTenantUser,
+    vehicle: Vehicle,
+    externalError: () => AppError,
+  ): Promise<AppError> {
+    if (!(await this.canSee(actor, vehicle))) return vehicleNotFound();
+    return vehicle.ownershipType === VehicleOwnershipType.EXTERNAL
+      ? externalError()
+      : homeBranchOnly();
+  }
+
+  /**
+   * Locks one of the school's own vehicles whose home branch the actor works
+   * in (any status, any branch status). Borrowing staff get
+   * VEHICLE_HOME_BRANCH_ONLY; outside vehicles VEHICLE_NOT_TENANT_OWNED.
+   */
+  async lockOwned(
     actor: AuthenticatedTenantUser,
     id: string,
   ): Promise<Vehicle> {
     const vehicle = await this.vehicles.lockById(actor.tenantId, id);
-    if (!vehicle || !(await this.canSee(actor, vehicle))) {
-      throw vehicleNotFound();
-    }
-    return vehicle;
+    if (!vehicle) throw vehicleNotFound();
+    if (await this.worksAtHome(actor, vehicle)) return vehicle;
+    throw await this.notChangeable(actor, vehicle, notTenantOwned);
   }
 
   /** Locks a vehicle that day-to-day work may change: not retired, home ACTIVE. */
@@ -561,16 +735,57 @@ export class VehiclesService {
     actor: AuthenticatedTenantUser,
     id: string,
   ): Promise<Vehicle> {
-    const vehicle = await this.lockVisible(actor, id);
-    if (vehicle.status === VehicleStatus.RETIRED) {
-      throw new AppError(
-        'CONFLICT',
-        'VEHICLE_RETIRED',
-        'Reactivate this vehicle before changing it',
-      );
-    }
-    assertBranchActive(vehicle.homeBranch);
+    const vehicle = await this.lockOwned(actor, id);
+    assertWorkable(vehicle);
     return vehicle;
+  }
+
+  /**
+   * Details, compliance and corrections: home staff (as lockWorkable), or,
+   * for an outside vehicle, staff of a branch with an open rental-in of it.
+   * Returns the branches whose offered classes bound a reclassification.
+   */
+  private async lockEditable(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<{ vehicle: Vehicle; classBranchIds: string[] }> {
+    const vehicle = await this.vehicles.lockById(actor.tenantId, id);
+    if (!vehicle) throw vehicleNotFound();
+    if (await this.worksAtHome(actor, vehicle)) {
+      assertWorkable(vehicle);
+      return { vehicle, classBranchIds: [vehicle.homeBranchId!] };
+    }
+    const renting = await this.rentingBranches(actor, vehicle);
+    if (renting.length > 0) {
+      return { vehicle, classBranchIds: renting.map((b) => b.id) };
+    }
+    throw await this.notChangeable(actor, vehicle, rentalNotOpen);
+  }
+
+  /**
+   * Status and odometer readings: home staff (as lockWorkable), staff of an
+   * ACTIVE branch that has the vehicle on an active loan, or (outside
+   * vehicles) on an open rental-in.
+   */
+  private async lockOperable(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<Vehicle> {
+    const vehicle = await this.vehicles.lockById(actor.tenantId, id);
+    if (!vehicle) throw vehicleNotFound();
+    if (await this.worksAtHome(actor, vehicle)) {
+      assertWorkable(vehicle);
+      return vehicle;
+    }
+    if ((await this.rentingBranches(actor, vehicle)).length > 0) return vehicle;
+    const holding = (await this.borrowerBranches(actor, vehicle)).find(
+      ({ booking, branch }) =>
+        booking.kind === VehicleAccessType.INTERNAL_LOAN &&
+        booking.status === VehicleBookingStatus.ACTIVE &&
+        branch.status === BranchStatus.ACTIVE,
+    );
+    if (holding) return vehicle;
+    throw await this.notChangeable(actor, vehicle, rentalNotOpen);
   }
 
   private async lockActiveBranch(
@@ -707,7 +922,11 @@ export class VehiclesService {
     return vehicle;
   }
 
-  /** The vehicle as the actor sees it (readiness, service, flags). */
+  /**
+   * The vehicle as the actor sees it (readiness, service, usage, flags).
+   * Readiness is judged for the branch holding the vehicle, or for
+   * `perspectiveBranchId` (a branch's list) when given.
+   */
   async view(
     actor: AuthenticatedTenantUser,
     vehicle: Vehicle,
@@ -718,11 +937,27 @@ export class VehiclesService {
   private async views(
     actor: AuthenticatedTenantUser,
     vehicles: Vehicle[],
+    perspectiveBranchId?: string,
   ): Promise<VehicleView[]> {
     if (vehicles.length === 0) return [];
+    const now = this.clock.now();
+    const [open, accessible] = await Promise.all([
+      this.availability.openByVehicle(
+        actor.tenantId,
+        vehicles.map((v) => v.id),
+      ),
+      this.branches.listAccessible(viewerOf(actor), { includeClosed: true }),
+    ]);
+    const accessibleById = new Map(accessible.map((b) => [b.id, b]));
+    const holders = new Map(
+      vehicles.map((v) => [v.id, currentHolder(open.get(v.id) ?? [])]),
+    );
     const branchIds = [
       ...new Set(
-        vehicles.flatMap((v) => (v.homeBranchId ? [v.homeBranchId] : [])),
+        vehicles.flatMap((v) => {
+          const holder = holdingBranchId(v.homeBranchId, holders.get(v.id)!);
+          return [v.homeBranchId, holder].filter((id): id is string => !!id);
+        }),
       ),
     ];
     const [classes, states, plans] = await Promise.all([
@@ -733,7 +968,7 @@ export class VehiclesService {
         vehicles.map((v) => v.id),
       ),
     ]);
-    const today = businessToday(this.clock.now());
+    const today = businessToday(now);
     const canOperate = tenantRoleHasPermissions(actor.role, [
       TenantPermission.VEHICLES_OPERATE,
     ]);
@@ -741,11 +976,39 @@ export class VehiclesService {
       TenantPermission.VEHICLES_MANAGE,
     ]);
     return vehicles.map((vehicle) => {
-      const offered = vehicle.homeBranchId
-        ? (states.get(vehicle.homeBranchId)?.offeredVehicleClassIds ?? [])
+      const bookings = open.get(vehicle.id) ?? [];
+      const holder = holders.get(vehicle.id)!;
+      const holding = holdingBranchId(vehicle.homeBranchId, holder);
+      const external = vehicle.ownershipType === VehicleOwnershipType.EXTERNAL;
+      // An outside vehicle is with nobody between rentals.
+      const idle = external && holder.kind !== 'BRANCH';
+      const judgedAt = perspectiveBranchId ?? holding ?? vehicle.homeBranchId;
+      const elsewhere = idle
+        ? 'NOT_ON_RENTAL'
+        : holder.kind === 'RENTED_OUT'
+          ? 'RENTED_OUT'
+          : judgedAt !== holding
+            ? 'ON_LOAN'
+            : null;
+      const classBranch = holding ?? vehicle.homeBranchId;
+      const offered = classBranch
+        ? (states.get(classBranch)?.offeredVehicleClassIds ?? [])
         : [];
+      const renter =
+        external &&
+        bookings.some(
+          (b) =>
+            b.kind === VehicleAccessType.RENTAL_IN &&
+            accessibleById.get(b.branchId!)?.status === BranchStatus.ACTIVE,
+        );
       const homeActive = vehicle.homeBranch?.status === BranchStatus.ACTIVE;
       const retired = vehicle.status === VehicleStatus.RETIRED;
+      const atHome =
+        !!vehicle.homeBranchId && accessibleById.has(vehicle.homeBranchId);
+      const holdsOnLoan =
+        holder.kind === 'BRANCH' &&
+        holder.booking.kind === VehicleAccessType.INTERNAL_LOAN &&
+        accessibleById.get(holder.branchId)?.status === BranchStatus.ACTIVE;
       const service = serviceStatus(
         plans.get(vehicle.id) ?? null,
         vehicle.currentOdometerKm,
@@ -757,7 +1020,9 @@ export class VehiclesService {
         readiness: evaluateVehicleReadiness(
           {
             status: vehicle.status,
-            classOffered: offered.includes(vehicle.vehicleClassId),
+            classOffered: idle || offered.includes(vehicle.vehicleClassId),
+            elsewhere,
+            external,
             revenueLicenceExpiresOn: vehicle.revenueLicenceExpiresOn,
             insuranceExpiresOn: vehicle.insuranceExpiresOn,
             service,
@@ -765,8 +1030,15 @@ export class VehiclesService {
           today,
         ),
         service,
-        canOperate: canOperate && homeActive && !retired,
-        canManage: canManage && homeActive,
+        usage: holder.kind === 'HOME' ? null : bookingView(holder.booking, now),
+        nextBooking: nextOf(bookings, now),
+        viewerAccess: atHome ? 'HOME' : external ? 'RENTER' : 'BORROWER',
+        canOperate: atHome
+          ? canOperate && homeActive && !retired
+          : external
+            ? canOperate && renter
+            : canOperate && holdsOnLoan,
+        canManage: atHome && canManage && homeActive,
       };
     });
   }
@@ -791,6 +1063,59 @@ export class VehiclesService {
       meta,
     });
   }
+}
+
+function assertWorkable(vehicle: Vehicle): void {
+  if (vehicle.status === VehicleStatus.RETIRED) {
+    throw new AppError(
+      'CONFLICT',
+      'VEHICLE_RETIRED',
+      'Reactivate this vehicle before changing it',
+    );
+  }
+  assertBranchActive(vehicle.homeBranch);
+}
+
+function assertOdometerNotInFuture(at: Date, now: Date): void {
+  assertNotInFuture(
+    at,
+    now,
+    'ODOMETER_IN_FUTURE',
+    'An odometer reading cannot be dated in the future',
+  );
+}
+
+export function bookingView(booking: VehicleBooking, now: Date): BookingView {
+  return { ...booking, ...bookingFlags(booking, now) };
+}
+
+function nextOf(bookings: VehicleBooking[], now: Date): BookingView | null {
+  const next = nextScheduled(bookings);
+  return next ? bookingView(next, now) : null;
+}
+
+function notTenantOwned(): AppError {
+  return new AppError(
+    'CONFLICT',
+    'VEHICLE_NOT_TENANT_OWNED',
+    "This is a rented-in vehicle; only the school's own vehicles allow this",
+  );
+}
+
+function rentalNotOpen(): AppError {
+  return new AppError(
+    'FORBIDDEN',
+    'RENTAL_IN_NOT_OPEN',
+    'A rented-in vehicle can only be changed during an open rental by the renting branch',
+  );
+}
+
+function homeBranchOnly(): AppError {
+  return new AppError(
+    'FORBIDDEN',
+    'VEHICLE_HOME_BRANCH_ONLY',
+    "Only staff of the vehicle's home branch can do this",
+  );
 }
 
 function assertBranchActive(branch: { status: BranchStatus } | null): void {

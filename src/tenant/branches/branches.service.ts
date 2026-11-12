@@ -222,6 +222,18 @@ export class BranchesService {
           'Transfer or retire the vehicles registered to this branch before closing it',
         );
       }
+      if (
+        (await this.branches.countOpenVehicleBookings(
+          actor.tenantId,
+          branchId,
+        )) > 0
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'BRANCH_HAS_VEHICLE_BOOKINGS',
+          'Return or cancel the vehicles on loan or rented to this branch before closing it',
+        );
+      }
       // Who loses their last ACTIVE branch (computed before the status flips).
       const lockedOutStaff = await this.branches.findExclusiveUsers(
         actor.tenantId,

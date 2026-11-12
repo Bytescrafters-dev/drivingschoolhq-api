@@ -4,6 +4,7 @@ import {
   BranchStatus,
   TenantUserBranchAccess,
   TenantUserStatus,
+  VehicleBookingStatus,
   VehicleStatus,
 } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../common/errors/app-error.js';
@@ -196,6 +197,29 @@ export class PrismaBranchRepository implements BranchRepository {
         status: { not: VehicleStatus.RETIRED },
       },
     });
+  }
+
+  countOpenVehicleBookings(
+    tenantId: string,
+    branchId: string,
+  ): Promise<number> {
+    return this.tx.client.branchVehicleAccess.count({
+      where: {
+        tenantId,
+        branchId,
+        status: {
+          in: [VehicleBookingStatus.SCHEDULED, VehicleBookingStatus.ACTIVE],
+        },
+      },
+    });
+  }
+
+  async lockById(tenantId: string, branchId: string): Promise<Branch | null> {
+    await this.tx.client.$queryRaw`
+      SELECT id FROM branches
+      WHERE id = ${branchId}::uuid AND "tenantId" = ${tenantId}::uuid
+      FOR UPDATE`;
+    return this.findById(tenantId, branchId);
   }
 
   findExclusiveUsers(

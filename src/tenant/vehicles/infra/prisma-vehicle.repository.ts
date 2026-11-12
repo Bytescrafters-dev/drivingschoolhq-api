@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { AppError } from '../../../common/errors/app-error.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import {
+  VehicleAccessType,
+  VehicleBookingStatus,
   VehicleOwnershipType,
   VehicleStatus,
 } from '../../../generated/prisma/enums.js';
@@ -14,6 +16,7 @@ import type {
   Vehicle,
   VehicleClassCount,
   VehicleDetails,
+  VehicleHolding,
   VehicleListFilter,
   VehicleRepository,
 } from '../interfaces/vehicle.repository.js';
@@ -72,6 +75,26 @@ function mapUniqueViolation(error: unknown): never {
   throw error;
 }
 
+/** A branch's vehicles: its own, those on an active loan/rental-in to it. */
+function branchWhere(
+  tenantId: string,
+  branchId: string,
+  holding: VehicleHolding | undefined,
+): Prisma.VehicleWhereInput {
+  const own: Prisma.VehicleWhereInput = { homeBranchId: branchId };
+  const held = (accessType: VehicleAccessType): Prisma.VehicleWhereInput => ({
+    accesses: {
+      some: { branchId, accessType, status: VehicleBookingStatus.ACTIVE },
+    },
+  });
+  const borrowed = held(VehicleAccessType.INTERNAL_LOAN);
+  const rentedIn = held(VehicleAccessType.RENTAL_IN);
+  if (holding === 'OWN') return { tenantId, ...own };
+  if (holding === 'BORROWED') return { tenantId, ...borrowed };
+  if (holding === 'RENTED_IN') return { tenantId, ...rentedIn };
+  return { tenantId, OR: [own, borrowed, rentedIn] };
+}
+
 function filterWhere(filter: VehicleListFilter): Prisma.VehicleWhereInput[] {
   const where: Prisma.VehicleWhereInput[] = [];
   if (filter.status) where.push({ status: filter.status });
@@ -96,14 +119,17 @@ function filterWhere(filter: VehicleListFilter): Prisma.VehicleWhereInput[] {
 export class PrismaVehicleRepository implements VehicleRepository {
   constructor(private readonly tx: TransactionManager) {}
 
-  async listForHomeBranch(
+  async listForBranch(
     tenantId: string,
     branchId: string,
     filter: VehicleListFilter,
     page: { page: number; pageSize: number },
   ): Promise<{ items: Vehicle[]; total: number }> {
     const where: Prisma.VehicleWhereInput = {
-      AND: [{ tenantId, homeBranchId: branchId }, ...filterWhere(filter)],
+      AND: [
+        branchWhere(tenantId, branchId, filter.holding),
+        ...filterWhere(filter),
+      ],
     };
     const [items, total] = await Promise.all([
       this.tx.client.vehicle.findMany({
@@ -118,7 +144,7 @@ export class PrismaVehicleRepository implements VehicleRepository {
     return { items, total };
   }
 
-  async classCountsForHomeBranch(
+  async classCountsForBranch(
     tenantId: string,
     branchId: string,
     filter: Omit<VehicleListFilter, 'vehicleClassId'>,
@@ -126,7 +152,10 @@ export class PrismaVehicleRepository implements VehicleRepository {
     const groups = await this.tx.client.vehicle.groupBy({
       by: ['vehicleClassId'],
       where: {
-        AND: [{ tenantId, homeBranchId: branchId }, ...filterWhere(filter)],
+        AND: [
+          branchWhere(tenantId, branchId, filter.holding),
+          ...filterWhere(filter),
+        ],
       },
       _count: { _all: true },
     });
@@ -140,6 +169,34 @@ export class PrismaVehicleRepository implements VehicleRepository {
     return this.tx.client.vehicle.findUnique({
       where: { tenantId_id: { tenantId, id } },
       select: VEHICLE_SELECT,
+    });
+  }
+
+  findByRegistration(
+    tenantId: string,
+    registrationNumber: string,
+  ): Promise<Vehicle | null> {
+    return this.tx.client.vehicle.findUnique({
+      where: { tenantId_registrationNumber: { tenantId, registrationNumber } },
+      select: VEHICLE_SELECT,
+    });
+  }
+
+  searchExternal(
+    tenantId: string,
+    search: string | undefined,
+    limit: number,
+  ): Promise<Vehicle[]> {
+    return this.tx.client.vehicle.findMany({
+      where: {
+        AND: [
+          { tenantId, ownershipType: VehicleOwnershipType.EXTERNAL },
+          ...filterWhere({ search }),
+        ],
+      },
+      select: VEHICLE_SELECT,
+      orderBy: [{ registrationNumber: 'asc' }, { id: 'asc' }],
+      take: limit,
     });
   }
 

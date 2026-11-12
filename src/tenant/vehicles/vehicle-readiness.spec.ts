@@ -109,4 +109,48 @@ describe('evaluateVehicleReadiness', () => {
       ).warnings,
     ).toEqual([]);
   });
+  it('blocks a vehicle that is on loan elsewhere or rented out', () => {
+    const base = {
+      status: VehicleStatus.ACTIVE,
+      classOffered: true,
+      revenueLicenceExpiresOn: null,
+      insuranceExpiresOn: null,
+    };
+    const today = new Date('2026-11-13T00:00:00.000Z');
+    expect(
+      evaluateVehicleReadiness({ ...base, elsewhere: 'ON_LOAN' }, today),
+    ).toMatchObject({ usable: false, blockers: [{ code: 'VEHICLE_ON_LOAN' }] });
+    expect(
+      evaluateVehicleReadiness({ ...base, elsewhere: 'RENTED_OUT' }, today),
+    ).toMatchObject({
+      usable: false,
+      blockers: [{ code: 'VEHICLE_RENTED_OUT' }],
+    });
+    expect(
+      evaluateVehicleReadiness({ ...base, elsewhere: null }, today).usable,
+    ).toBe(true);
+  });
+  it('treats outside vehicles: no missing-document warnings, blocked between rentals', () => {
+    const today = new Date('2026-11-13T00:00:00.000Z');
+    const external = {
+      status: VehicleStatus.ACTIVE,
+      classOffered: true,
+      revenueLicenceExpiresOn: null,
+      insuranceExpiresOn: parseIsoDate('2026-11-01'),
+      external: true,
+    };
+    const rented = evaluateVehicleReadiness(external, today);
+    expect(rented.usable).toBe(true);
+    // Entered dates still warn; missing ones don't.
+    expect(rented.warnings.map((w) => w.code)).toEqual(['INSURANCE_EXPIRED']);
+    expect(
+      evaluateVehicleReadiness(
+        { ...external, elsewhere: 'NOT_ON_RENTAL' },
+        today,
+      ),
+    ).toMatchObject({
+      usable: false,
+      blockers: [{ code: 'VEHICLE_NOT_ON_RENTAL' }],
+    });
+  });
 });
