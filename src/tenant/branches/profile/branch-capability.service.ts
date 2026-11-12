@@ -4,6 +4,7 @@ import { VehicleClassCatalogService } from '../../../reference-data/vehicle-clas
 import {
   BRANCH_PROFILE_REPOSITORY,
   type BranchProfileRepository,
+  type BranchProfileState,
 } from './interfaces/branch-profile.repository.js';
 
 /**
@@ -30,14 +31,15 @@ export class BranchCapabilityService {
     const state = (await this.profiles.states(tenantId, [branchId])).get(
       branchId,
     );
-    if (!state?.currentLicence) {
+    const blocker = servingBlocker(state ?? null, vehicleClass!.id);
+    if (blocker === 'BRANCH_PROFILE_INCOMPLETE') {
       throw new AppError(
         'CONFLICT',
         'BRANCH_PROFILE_INCOMPLETE',
         'Record the branch driving-school licence in the branch profile first',
       );
     }
-    if (!state.offeredVehicleClassIds.includes(vehicleClass!.id)) {
+    if (blocker === 'VEHICLE_CLASS_NOT_OFFERED') {
       throw new AppError(
         'CONFLICT',
         'VEHICLE_CLASS_NOT_OFFERED',
@@ -45,4 +47,38 @@ export class BranchCapabilityService {
       );
     }
   }
+
+  /**
+   * The same rule for many branches at once (e.g. which branches could
+   * borrow a vehicle): null means the branch can serve the class.
+   */
+  async blockersFor(
+    tenantId: string,
+    branchIds: string[],
+    vehicleClassId: string,
+  ): Promise<Map<string, ServingBlocker | null>> {
+    const states = await this.profiles.states(tenantId, branchIds);
+    return new Map(
+      branchIds.map((id) => [
+        id,
+        servingBlocker(states.get(id) ?? null, vehicleClassId),
+      ]),
+    );
+  }
+}
+
+/** Why a branch can't serve a class. */
+export type ServingBlocker =
+  'BRANCH_PROFILE_INCOMPLETE' | 'VEHICLE_CLASS_NOT_OFFERED';
+
+/** The single rule: a recorded licence, and the class currently offered. */
+export function servingBlocker(
+  state: BranchProfileState | null,
+  vehicleClassId: string,
+): ServingBlocker | null {
+  if (!state?.currentLicence) return 'BRANCH_PROFILE_INCOMPLETE';
+  if (!state.offeredVehicleClassIds.includes(vehicleClassId)) {
+    return 'VEHICLE_CLASS_NOT_OFFERED';
+  }
+  return null;
 }

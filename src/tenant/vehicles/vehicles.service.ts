@@ -910,6 +910,23 @@ export class VehiclesService {
     return (await this.vehicles.findById(vehicle.tenantId, vehicle.id))!;
   }
 
+  /**
+   * Read-only twin of lockWorkable (no row lock): a school vehicle whose
+   * home branch the actor works in, not retired, home ACTIVE.
+   */
+  async findWorkable(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<Vehicle> {
+    const vehicle = await this.vehicles.findById(actor.tenantId, id);
+    if (!vehicle) throw vehicleNotFound();
+    if (!(await this.worksAtHome(actor, vehicle))) {
+      throw await this.notChangeable(actor, vehicle, notTenantOwned);
+    }
+    assertWorkable(vehicle);
+    return vehicle;
+  }
+
   /** A vehicle the actor can see, or VEHICLE_NOT_FOUND. */
   async findVisible(
     actor: AuthenticatedTenantUser,

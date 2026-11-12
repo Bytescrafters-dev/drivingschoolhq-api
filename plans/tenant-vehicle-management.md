@@ -668,6 +668,7 @@ SCHEDULED ──handover──▶ ACTIVE ──return──▶ COMPLETED
 | Method | Path | Branch-scoped | Permission | Body | Response |
 |---|---|---|---|---|---|
 | GET | `/tenant/vehicles/:id/bookings?status=&page=&pageSize=` | no | VIEW | — | `{ items: VehicleBooking[], total, page, pageSize }` (newest start first) |
+| GET | `/tenant/vehicles/:id/loan-targets` | no | MANAGE | — | `{ items: LoanTarget[] }` |
 | POST | `/tenant/vehicles/:id/loans` | no | MANAGE | `BookLoanBody` | `201 VehicleLoan` |
 | GET | `/tenant/vehicle-loans?direction=IN\|OUT&status=&page=&pageSize=` | **yes** | VIEW | — | `{ items: VehicleLoan[], total, page, pageSize }` |
 | GET | `/tenant/vehicle-loans/:loanId` | no | VIEW | — | `VehicleLoan` |
@@ -683,6 +684,15 @@ SCHEDULED ──handover──▶ ACTIVE ──return──▶ COMPLETED
 | POST | `/tenant/vehicle-rentals-out/:rentalId/return` | no | OPERATE | `BookingEventBody & { finalAmount? }` | `200 VehicleRentalOut` |
 | POST | `/tenant/vehicle-rentals-out/:rentalId/cancel` | no | MANAGE | `{ reason? }` | `200 VehicleRentalOut` |
 
+- **Loan targets:** every other **ACTIVE** branch of the school, **including branches the user
+  doesn't work in** (lenders may lend anywhere in the school).
+  - **Order:** eligible branches (`canBorrow: true`) first, then the rest with the reason, each
+    group in branch-list order.
+  - **Access:** the same as booking a loan: the lending side with `VEHICLES_MANAGE`.
+    - Borrowers get `403 VEHICLE_HOME_BRANCH_ONLY`.
+    - Outside vehicles get `409 VEHICLE_NOT_TENANT_OWNED`.
+    - Retired vehicles get `409 VEHICLE_RETIRED`.
+  - **Not covered:** period availability. The booking still checks clashes.
 - **Loan list `direction`:** `OUT` = loans the active branch lends, `IN` = loans it borrows,
   omitted = both. Lists are newest start first, `pageSize` ≤ 100.
 - **Rentals-out list:** rentals booked by the active branch (its own vehicles).
@@ -739,6 +749,13 @@ type VehicleRentalOut = BookingRecord & {
   estimatedAmount: string | null;                        // null for PER_KM
   finalAmount: string | null;                            // set on return
   computedFinalAmount: string | null;                    // what the rate gave (once returned)
+};
+
+type LoanTarget = {
+  id: string;
+  name: string;
+  canBorrow: boolean;
+  blocker: null | 'BRANCH_PROFILE_INCOMPLETE' | 'VEHICLE_CLASS_NOT_OFFERED';
 };
 
 type BookLoanBody = {
@@ -803,8 +820,13 @@ type BookingEventBody = {
   - the timeline from `/bookings` (type, period, branch or renter, status chips, overdue/late
     flags);
   - actions:
-    - **Lend to branch** (`canManage`): branch picker limited to ACTIVE branches other than home,
-      from the school's branch list, plus start, end and notes;
+    - **Lend to branch** (`canManage`): the branch picker comes from
+      **`/tenant/vehicles/:id/loan-targets`**, not from `/tenant/branches` (that list holds only
+      the user's own branches).
+      - Eligible branches are selectable.
+      - The others show disabled with their reason: "No branch licence yet" / "Doesn't offer
+        class B".
+      - The dialog also takes start, end and notes;
     - **Rent out** (`canManage`): renter, period, rate type/amount with a live estimate and notes.
 - **Booking detail drawer (loan or rental):**
   - **Shows:** people (booked/handed over/returned/cancelled by), km and distance, and amounts.

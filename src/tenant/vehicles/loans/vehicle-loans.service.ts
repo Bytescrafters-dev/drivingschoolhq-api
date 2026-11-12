@@ -23,7 +23,10 @@ import {
   type BranchRepository,
 } from '../../branches/interfaces/branch.repository.js';
 import type { WorkingBranch } from '../../branches/interfaces/working-branch.js';
-import { BranchCapabilityService } from '../../branches/profile/branch-capability.service.js';
+import {
+  BranchCapabilityService,
+  type ServingBlocker,
+} from '../../branches/profile/branch-capability.service.js';
 import { TenantPermission } from '../../permissions/tenant-permission.js';
 import { tenantRoleHasPermissions } from '../../permissions/tenant-role-permissions.js';
 import {
@@ -66,6 +69,14 @@ export interface BookLoanInput {
 }
 
 export type LoanChangeInput = Partial<Omit<BookLoanInput, 'branchId'>>;
+
+/** A branch the vehicle could be lent to, or why not. */
+export interface LoanTarget {
+  id: string;
+  name: string;
+  canBorrow: boolean;
+  blocker: ServingBlocker | null;
+}
 
 export interface HandoverInput {
   odometerKm: number;
@@ -130,6 +141,46 @@ export class VehicleLoansService {
     );
     const sides = await this.sidesOf(actor);
     return { items: items.map((loan) => this.view(actor, loan, sides)), total };
+  }
+
+  /**
+   * Every other ACTIVE branch of the school, for the borrower picker: those
+   * that can take the vehicle's class first, then the rest with the reason.
+   * Same access as booking (lending side). Period clashes are checked when
+   * booking.
+   */
+  async loanTargets(
+    actor: AuthenticatedTenantUser,
+    vehicleId: string,
+  ): Promise<LoanTarget[]> {
+    const vehicle = await this.vehicles.findWorkable(actor, vehicleId);
+    if (vehicle.ownershipType !== VehicleOwnershipType.TENANT_OWNED) {
+      throw new AppError(
+        'CONFLICT',
+        'VEHICLE_NOT_TENANT_OWNED',
+        "Only the school's own vehicles can be lent to a branch",
+      );
+    }
+    // School-wide on purpose: lenders may lend to branches they don't work in.
+    const others = (
+      await this.branches.listForTenant(actor.tenantId, {
+        includeClosed: false,
+      })
+    ).filter((b) => b.id !== vehicle.homeBranchId);
+    const blockers = await this.branchCapability.blockersFor(
+      actor.tenantId,
+      others.map((b) => b.id),
+      vehicle.vehicleClassId,
+    );
+    const targets = others.map((b) => {
+      const blocker = blockers.get(b.id) ?? null;
+      return { id: b.id, name: b.name, canBorrow: blocker === null, blocker };
+    });
+    // Stable: eligible first, each group in branch-list order.
+    return [
+      ...targets.filter((t) => t.canBorrow),
+      ...targets.filter((t) => !t.canBorrow),
+    ];
   }
 
   async get(actor: AuthenticatedTenantUser, id: string): Promise<LoanView> {

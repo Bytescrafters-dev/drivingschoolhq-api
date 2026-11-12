@@ -501,6 +501,104 @@ describe('Vehicle loans and rentals-out (e2e)', () => {
       expect(audit[2]!.metadata).toMatchObject({ loanId, distanceKm: 81 });
     });
 
+    it('lists the branches a vehicle can be lent to, school-wide', async () => {
+      const { owner, mainBranchId, kandyId, vehicleId } = await school('DS1');
+      const unlicensed = await addBranch(owner.token, 'Galle', false);
+      const bikesOnly = await addBranch(owner.token, 'Matara');
+      await http()
+        .put(`/tenant/branches/${bikesOnly}/vehicle-classes`)
+        .set(bearer(owner.token))
+        .send({ codes: ['A1'] })
+        .expect(200);
+      const closed = await addBranch(owner.token, 'Jaffna');
+      await http()
+        .post(`/tenant/branches/${closed}/close`)
+        .set(bearer(owner.token))
+        .expect(200);
+      await school('DS2');
+      // A branch manager who only works in Main still sees every branch.
+      const mainManager = await staff(
+        'DS1',
+        owner.token,
+        'main-bm@school.lk',
+        'BRANCH_MANAGER',
+        mainBranchId,
+      );
+      const targets = await http()
+        .get(`/tenant/vehicles/${vehicleId}/loan-targets`)
+        .set(bearer(mainManager.token))
+        .expect(200);
+      expect(targets.body.items).toEqual([
+        { id: kandyId, name: 'Kandy', canBorrow: true, blocker: null },
+        {
+          id: unlicensed,
+          name: 'Galle',
+          canBorrow: false,
+          blocker: 'BRANCH_PROFILE_INCOMPLETE',
+        },
+        {
+          id: bikesOnly,
+          name: 'Matara',
+          canBorrow: false,
+          blocker: 'VEHICLE_CLASS_NOT_OFFERED',
+        },
+      ]);
+      await bookLoan(mainManager.token, vehicleId, {
+        branchId: kandyId,
+        startsAt: inHours(1),
+        endsAt: inHours(24),
+      }).expect(201);
+
+      // Same access as booking a loan.
+      const mainDesk = await staff(
+        'DS1',
+        owner.token,
+        'main-desk@school.lk',
+        'FRONT_DESK',
+        mainBranchId,
+      );
+      await http()
+        .get(`/tenant/vehicles/${vehicleId}/loan-targets`)
+        .set(bearer(mainDesk.token))
+        .expect(403);
+      const kandyManager = await staff(
+        'DS1',
+        owner.token,
+        'kandy-bm@school.lk',
+        'BRANCH_MANAGER',
+        kandyId,
+      );
+      // Kandy sees the vehicle through the scheduled loan, but doesn't lend it.
+      await http()
+        .get(`/tenant/vehicles/${vehicleId}/loan-targets`)
+        .set(bearer(kandyManager.token))
+        .expect(403)
+        .expect(code('VEHICLE_HOME_BRANCH_ONLY'));
+      const bus = await http()
+        .post('/tenant/vehicle-rentals-in')
+        .set(bearer(owner.token))
+        .set('X-Branch-Id', kandyId)
+        .send({
+          vehicle: {
+            registrationNumber: 'NB-1234',
+            vehicleClass: 'B',
+            make: 'Toyota',
+            model: 'HiAce',
+          },
+          provider: 'XYZ Transport',
+          startsAt: inHours(30),
+          endsAt: inHours(40),
+          rateType: 'FLAT',
+          rateAmount: '5000',
+        })
+        .expect(201);
+      await http()
+        .get(`/tenant/vehicles/${bus.body.vehicle.id}/loan-targets`)
+        .set(bearer(owner.token))
+        .expect(409)
+        .expect(code('VEHICLE_NOT_TENANT_OWNED'));
+    });
+
     it('lends only to active branches of the school that offer the class', async () => {
       const { owner, vehicleId } = await school('DS1');
       const period = { startsAt: inHours(1), endsAt: inHours(24) };

@@ -64,6 +64,16 @@ export class VehicleLoansController {
     );
   }
 
+  /** Branches the vehicle could be lent to (eligible first, others with why). */
+  @Get('vehicles/:vehicleId/loan-targets')
+  @RequireTenantPermissions(P.VEHICLES_MANAGE)
+  async loanTargets(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
+  ) {
+    return { items: await this.loans.loanTargets(actor, vehicleId) };
+  }
+
   /** Loans the working branch (X-Branch-Id) lends and/or borrows. */
   @Get('vehicle-loans')
   @BranchScoped()
