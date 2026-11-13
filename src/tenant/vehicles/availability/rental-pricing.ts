@@ -1,7 +1,7 @@
 import { AppError } from '../../../common/errors/app-error.js';
 import { normalizeLkrAmount } from '../../../common/money/lkr.js';
 import { RentalRateType } from '../../../generated/prisma/enums.js';
-import type { Period } from '../availability/booking-period.js';
+import type { Period } from './booking-period.js';
 
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
@@ -117,4 +117,35 @@ export function actualCharge(rental: {
     { startsAt: rental.handedOverAt, endsAt: rental.returnedAt },
     distanceKm,
   );
+}
+
+/**
+ * The charge for a return: computed from the actual period/distance. With
+ * a staff override the computation is informational only, so an amount too
+ * large to store (e.g. from a mistyped odometer) gives null instead of
+ * blocking the return.
+ */
+export function returnCharge(
+  rental: Parameters<typeof actualCharge>[0],
+  override: string | null,
+): { computed: string | null; finalAmount: string } {
+  if (override === null) {
+    const computed = actualCharge(rental)!;
+    return { computed, finalAmount: computed };
+  }
+  return { computed: displayCharge(rental), finalAmount: override };
+}
+
+/** actualCharge for display: null when it can't be stored. */
+export function displayCharge(
+  rental: Parameters<typeof actualCharge>[0],
+): string | null {
+  try {
+    return actualCharge(rental);
+  } catch (error) {
+    if (error instanceof AppError && error.code === 'RENTAL_AMOUNT_TOO_LARGE') {
+      return null;
+    }
+    throw error;
+  }
 }

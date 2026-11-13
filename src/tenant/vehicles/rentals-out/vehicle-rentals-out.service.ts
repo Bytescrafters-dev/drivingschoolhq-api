@@ -56,9 +56,10 @@ import {
   type VehicleRentalOutRepository,
 } from './interfaces/vehicle-rental-out.repository.js';
 import {
-  actualCharge,
+  displayCharge,
   parseRate,
   rentalCharge,
+  returnCharge,
 } from '../availability/rental-pricing.js';
 
 /** Fields as received (amounts as LKR strings, times ISO). */
@@ -346,17 +347,15 @@ export class VehicleRentalsOutService {
         rental.handoverOdometerKm,
       );
       const distanceKm = input.odometerKm - rental.handoverOdometerKm!;
-      const computed = rentalCharge(
-        rental.rateType,
-        rental.rateAmount,
-        { startsAt: rental.handedOverAt!, endsAt: at },
-        distanceKm,
-      )!;
+      const { computed, finalAmount } = returnCharge(
+        { ...rental, returnedAt: at, returnOdometerKm: input.odometerKm },
+        override,
+      );
       const updated = await this.rentals.markReturned(actor.tenantId, id, {
         returnedAt: at,
         returnOdometerKm: input.odometerKm,
         returnedByTenantUserId: actor.id,
-        finalAmount: override ?? computed,
+        finalAmount,
         ...(input.notes !== undefined
           ? { notes: blankToNull(input.notes) }
           : {}),
@@ -444,7 +443,7 @@ export class VehicleRentalsOutService {
       rental,
       ...bookingFlags(rental, this.clock.now()),
       distanceKm,
-      computedFinalAmount: actualCharge(rental),
+      computedFinalAmount: displayCharge(rental),
       canManage:
         open &&
         atHome &&

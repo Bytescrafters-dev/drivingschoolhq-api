@@ -28,7 +28,7 @@ export interface VehicleBookingRepository {
     tenantId: string,
     vehicleIds: string[],
   ): Promise<VehicleBooking[]>;
-  /** Branches that have (or had) the vehicle on a rental-in. */
+  /** Branches that have (or had) the vehicle on a handed-over rental-in. */
   rentalInBranchIds(tenantId: string, vehicleId: string): Promise<string[]>;
   /** Every booking of the vehicle, newest start first. */
   listForVehicle(

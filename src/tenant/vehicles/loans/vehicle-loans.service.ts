@@ -107,8 +107,9 @@ export interface LoanView extends BookingFlags {
  * - handed over and returned by staff of either branch (VEHICLES_OPERATE),
  *   with an odometer reading each time (INTERNAL_LOAN_HANDOVER/RETURN);
  * - open loans never overlap another loan or rental of the vehicle.
- * Lock order: vehicle → branch (no tenant lock: loans don't touch plan
- * limits). Every change is audited in the same transaction.
+ * Lock order: vehicle → lender and borrower branches in id order (no tenant
+ * lock: loans don't touch plan limits). Every change is audited in the same
+ * transaction.
  */
 @Injectable()
 export class VehicleLoansService {
@@ -217,7 +218,11 @@ export class VehicleLoansService {
           'A vehicle cannot be lent to its own home branch',
         );
       }
-      const borrower = await this.lockBorrower(actor, input.branchId);
+      const borrower = await this.lockLoanBranches(
+        actor,
+        vehicle.homeBranchId!,
+        input.branchId,
+      );
       await this.assertBorrowerServes(actor, borrower, vehicle);
       await this.availability.assertFree(actor.tenantId, vehicleId, period);
       const loan = await this.loans.create({
@@ -307,7 +312,11 @@ export class VehicleLoansService {
           'Set the vehicle back to Active before handing it over',
         );
       }
-      const borrower = await this.lockBorrower(actor, loan.borrowerBranch.id);
+      const borrower = await this.lockLoanBranches(
+        actor,
+        loan.lenderBranch.id,
+        loan.borrowerBranch.id,
+      );
       // The borrower must still offer the class at the moment of use.
       await this.assertBorrowerServes(actor, borrower, vehicle);
       await this.availability.assertNotHandedOver(
@@ -450,11 +459,23 @@ export class VehicleLoansService {
   }
 
   /** The borrowing branch, locked: any ACTIVE branch of the school. */
-  private async lockBorrower(
+  /**
+   * Locks the lending and borrowing branches together, in id order, and
+   * returns the borrower (any ACTIVE branch of the school). Writing a loan
+   * (its row and audit) also takes a key-share lock on the lender branch, so
+   * locking only the borrower would let two opposite loans (A→B and B→A)
+   * deadlock.
+   */
+  private async lockLoanBranches(
     actor: AuthenticatedTenantUser,
-    branchId: string,
+    lenderBranchId: string,
+    borrowerBranchId: string,
   ): Promise<Branch> {
-    const branch = await this.branches.lockById(actor.tenantId, branchId);
+    let branch: Branch | null = null;
+    for (const id of [lenderBranchId, borrowerBranchId].sort()) {
+      const locked = await this.branches.lockById(actor.tenantId, id);
+      if (id === borrowerBranchId) branch = locked;
+    }
     if (!branch) {
       throw new AppError('NOT_FOUND', 'BRANCH_NOT_FOUND', 'Branch not found');
     }

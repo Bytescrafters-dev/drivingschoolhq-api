@@ -582,7 +582,8 @@ export class VehiclesService {
     filter: { status?: VehicleBookingStatus },
     page: { page: number; pageSize: number },
   ): Promise<{ items: BookingView[]; total: number }> {
-    await this.findVisible(actor, id);
+    const vehicle = await this.findVisible(actor, id);
+    const atHome = await this.worksAtHome(actor, vehicle);
     const { items, total } = await this.availability.history(
       actor.tenantId,
       id,
@@ -590,7 +591,10 @@ export class VehiclesService {
       page,
     );
     const now = this.clock.now();
-    return { items: items.map((b) => bookingView(b, now)), total };
+    return {
+      items: items.map((b) => forViewer(bookingView(b, now), atHome)!),
+      total,
+    };
   }
 
   async odometerHistory(
@@ -655,15 +659,22 @@ export class VehiclesService {
     const held = (
       await this.availability.open(actor.tenantId, vehicle.id)
     ).filter((b) => b.kind !== 'RENTAL_OUT' && b.branchId);
-    const found: { booking: VehicleBooking; branch: Branch }[] = [];
-    for (const booking of held) {
-      const branch = await this.branches.findAccessible(
-        viewerOf(actor),
-        booking.branchId!,
-      );
-      if (branch) found.push({ booking, branch });
-    }
-    return found;
+    if (held.length === 0) return [];
+    const accessible = await this.accessibleBranches(actor);
+    return held.flatMap((booking) => {
+      const branch = accessible.get(booking.branchId!);
+      return branch ? [{ booking, branch }] : [];
+    });
+  }
+
+  /** Every branch (any status) the actor works in, by id: one query. */
+  private async accessibleBranches(
+    actor: AuthenticatedTenantUser,
+  ): Promise<Map<string, Branch>> {
+    const branches = await this.branches.listAccessible(viewerOf(actor), {
+      includeClosed: true,
+    });
+    return new Map(branches.map((b) => [b.id, b]));
   }
 
   /**
@@ -691,16 +702,15 @@ export class VehiclesService {
     if (await this.worksAtHome(actor, vehicle)) return true;
     if ((await this.borrowerBranches(actor, vehicle)).length > 0) return true;
     if (vehicle.ownershipType !== VehicleOwnershipType.EXTERNAL) return false;
-    // Outside vehicles: staff of any branch that has rented it, ever.
-    for (const branchId of await this.availability.rentalInBranchIds(
+    // Outside vehicles: staff of any branch that has rented it (handed
+    // over at least once), even after the rental ended.
+    const rentedBy = await this.availability.rentalInBranchIds(
       actor.tenantId,
       vehicle.id,
-    )) {
-      if (await this.branches.findAccessible(viewerOf(actor), branchId)) {
-        return true;
-      }
-    }
-    return false;
+    );
+    if (rentedBy.length === 0) return false;
+    const accessible = await this.accessibleBranches(actor);
+    return rentedBy.some((id) => accessible.has(id));
   }
 
   /** The error for a visible vehicle the actor may not change this way. */
@@ -1047,8 +1057,11 @@ export class VehiclesService {
           today,
         ),
         service,
-        usage: holder.kind === 'HOME' ? null : bookingView(holder.booking, now),
-        nextBooking: nextOf(bookings, now),
+        usage:
+          holder.kind === 'HOME'
+            ? null
+            : forViewer(bookingView(holder.booking, now), atHome),
+        nextBooking: forViewer(nextOf(bookings, now), atHome),
         viewerAccess: atHome ? 'HOME' : external ? 'RENTER' : 'BORROWER',
         canOperate: atHome
           ? canOperate && homeActive && !retired
@@ -1104,6 +1117,19 @@ function assertOdometerNotInFuture(at: Date, now: Date): void {
 
 export function bookingView(booking: VehicleBooking, now: Date): BookingView {
   return { ...booking, ...bookingFlags(booking, now) };
+}
+
+/**
+ * Rental-out renters are the home branch's business: other viewers
+ * (borrowing or renting staff) see that the vehicle is rented out, not to
+ * whom.
+ */
+function forViewer(
+  booking: BookingView | null,
+  atHome: boolean,
+): BookingView | null {
+  if (!booking || atHome || booking.renterName === null) return booking;
+  return { ...booking, renterName: null };
 }
 
 function nextOf(bookings: VehicleBooking[], now: Date): BookingView | null {

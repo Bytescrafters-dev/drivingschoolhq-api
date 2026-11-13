@@ -499,13 +499,46 @@ describe('Vehicle rentals-in (e2e)', () => {
     expect(
       await prisma.vehicle.count({ where: { ownershipType: 'EXTERNAL' } }),
     ).toBe(1);
+    // A later booking that omits optional fields keeps them; the refresh
+    // is audited as a vehicle update.
+    const third = await bookRentalIn(owner.token, kandyId, {
+      ...rentalBody({ vehicle: { ...BUS, model: 'HiAce GL' } }),
+      startsAt: inHours(80),
+      endsAt: inHours(90),
+    }).expect(201);
+    expect(third.body.vehicle.id).toBe(busId);
+    const refreshed = await prisma.vehicle.findUniqueOrThrow({
+      where: { id: busId },
+    });
+    expect(refreshed).toMatchObject({ model: 'HiAce GL', year: 2020 });
+    const updates = await prisma.tenantAuditLog.findMany({
+      where: { targetId: busId, action: 'VEHICLE_UPDATED' },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(updates.map((u) => u.metadata)).toEqual([
+      expect.objectContaining({
+        reason: 'RENTAL_IN_BOOKING',
+        changes: {
+          model: { from: 'HiAce', to: 'HiAce Commuter' },
+          year: { from: null, to: 2020 },
+        },
+      }),
+      expect.objectContaining({
+        changes: { model: { from: 'HiAce Commuter', to: 'HiAce GL' } },
+      }),
+    ]);
+    await http()
+      .post(`/tenant/vehicle-rentals-in/${third.body.id}/cancel`)
+      .set(bearer(owner.token))
+      .send({})
+      .expect(200);
     const timeline = await http()
       .get(`/tenant/vehicles/${busId}/bookings`)
       .set(bearer(owner.token))
       .expect(200);
     expect(
       timeline.body.items.map((b: { branch: { id: string } }) => b.branch.id),
-    ).toEqual([mainBranchId, kandyId]);
+    ).toEqual([kandyId, mainBranchId, kandyId]);
 
     // Registration clashes between the fleet and rented vehicles.
     await bookRentalIn(owner.token, kandyId, {
@@ -553,7 +586,7 @@ describe('Vehicle rentals-in (e2e)', () => {
         id: busId,
         registrationNumber: 'NB-1234',
         vehicleClass: { code: 'B' },
-        model: 'HiAce Commuter',
+        model: 'HiAce GL',
       },
     ]);
     const other = await school('DS2');
@@ -603,6 +636,42 @@ describe('Vehicle rentals-in (e2e)', () => {
       .set(bearer(owner.token))
       .set('X-Branch-Id', kandyId)
       .expect(200);
-    expect(kandyRentals.body.total).toBe(1);
+    // The first rental and the refresh check's third rental.
+    expect(kandyRentals.body.total).toBe(2);
+  });
+
+  it('a rental cancelled before handover gives no lasting access to the vehicle', async () => {
+    const { owner, kandyId } = await school('DS1');
+    const kandyDesk = await staff(
+      'DS1',
+      owner.token,
+      'kandy-desk@school.lk',
+      'FRONT_DESK',
+      kandyId,
+    );
+    const booked = await bookRentalIn(
+      owner.token,
+      kandyId,
+      rentalBody(),
+    ).expect(201);
+    const busId = booked.body.vehicle.id as string;
+    await http()
+      .get(`/tenant/vehicles/${busId}`)
+      .set(bearer(kandyDesk.token))
+      .expect(200);
+    await http()
+      .post(`/tenant/vehicle-rentals-in/${booked.body.id}/cancel`)
+      .set(bearer(owner.token))
+      .send({})
+      .expect(200);
+    await http()
+      .get(`/tenant/vehicles/${busId}`)
+      .set(bearer(kandyDesk.token))
+      .expect(404);
+    // The rental record itself stays visible to the branch.
+    await http()
+      .get(`/tenant/vehicle-rentals-in/${booked.body.id}`)
+      .set(bearer(kandyDesk.token))
+      .expect(200);
   });
 });

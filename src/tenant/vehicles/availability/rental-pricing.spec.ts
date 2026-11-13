@@ -1,6 +1,12 @@
 import { expectAppError } from '../../../../test/support/fakes.js';
 import { RentalRateType } from '../../../generated/prisma/enums.js';
-import { chargeUnits, parseRate, rentalCharge } from './rental-pricing.js';
+import {
+  chargeUnits,
+  displayCharge,
+  parseRate,
+  rentalCharge,
+  returnCharge,
+} from './rental-pricing.js';
 
 const at = (iso: string) => new Date(iso);
 const period = (from: string, to: string) => ({
@@ -92,6 +98,42 @@ describe('rental pricing', () => {
         ),
         'RENTAL_AMOUNT_TOO_LARGE',
       );
+    });
+  });
+
+  describe('returnCharge', () => {
+    const rental = (returnOdometerKm: number) => ({
+      rateType: RentalRateType.PER_KM,
+      rateAmount: '45.50',
+      handedOverAt: at('2026-11-13T08:00:00Z'),
+      returnedAt: at('2026-11-14T08:00:00Z'),
+      handoverOdometerKm: 1_000,
+      returnOdometerKm,
+    });
+
+    it('uses the computed charge unless staff override it', () => {
+      expect(returnCharge(rental(1_620), null)).toEqual({
+        computed: '28210.00',
+        finalAmount: '28210.00',
+      });
+      expect(returnCharge(rental(1_620), '25000.00')).toEqual({
+        computed: '28210.00',
+        finalAmount: '25000.00',
+      });
+    });
+
+    it('lets an override rescue a charge too large to store (mistyped km)', async () => {
+      // 9,999,000 km × 9,999.00 doesn't fit NUMERIC(12,2).
+      const typo = { ...rental(9_999_999), rateAmount: '9999.00' };
+      await expectAppError(
+        Promise.resolve().then(() => returnCharge(typo, null)),
+        'RENTAL_AMOUNT_TOO_LARGE',
+      );
+      expect(returnCharge(typo, '30000.00')).toEqual({
+        computed: null,
+        finalAmount: '30000.00',
+      });
+      expect(displayCharge(typo)).toBeNull();
     });
   });
 });

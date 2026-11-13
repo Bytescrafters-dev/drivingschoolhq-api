@@ -155,6 +155,54 @@ describe('Vehicle booking persistence (real database)', () => {
     expect(open).toBe(1);
   });
 
+  it('lets two branches lend to each other at the same time without deadlocking', async () => {
+    const { tenant, main, kandy, actor } = await school();
+    const { vehicle: kandyCar } = await vehicles.create(
+      actor,
+      { id: kandy.id, tenantId: tenant.id, name: kandy.name },
+      { ...CAR, registrationNumber: 'GM-1234' },
+      META,
+    );
+    const mainCar = (await prisma.vehicle.findFirstOrThrow({
+      where: { tenantId: tenant.id, homeBranchId: main.id },
+    }))!;
+    const period = { startsAt: inHours(1), endsAt: inHours(24) };
+    for (let round = 0; round < 5; round++) {
+      const results = await Promise.allSettled([
+        loans.book(actor, mainCar.id, { branchId: kandy.id, ...period }, META),
+        loans.book(actor, kandyCar.id, { branchId: main.id, ...period }, META),
+      ]);
+      for (const r of results) {
+        if (r.status === 'rejected') throw r.reason;
+      }
+      // Hand both over and return them concurrently too (these lock the
+      // borrower and audit against the lender).
+      const [a, b] = results.map(
+        (r) => (r as PromiseFulfilledResult<{ loan: { id: string } }>).value,
+      );
+      const km = 50_000 + (round + 1) * 100;
+      for (const step of ['handOver', 'return'] as const) {
+        const outcome = await Promise.allSettled([
+          loans[step](
+            actor,
+            a!.loan.id,
+            { odometerKm: km + 50 * (step === 'return' ? 1 : 0) },
+            META,
+          ),
+          loans[step](
+            actor,
+            b!.loan.id,
+            { odometerKm: km + 50 * (step === 'return' ? 1 : 0) },
+            META,
+          ),
+        ]);
+        for (const r of outcome) {
+          if (r.status === 'rejected') throw r.reason;
+        }
+      }
+    }
+  });
+
   it('records the handover reading, booking state and audit atomically', async () => {
     const { tenant, actor, kandy, vehicle } = await school();
     const { loan } = await loans.book(
@@ -360,10 +408,7 @@ describe('Vehicle booking persistence (real database)', () => {
       ),
     );
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-    expect([
-      'VEHICLE_REGISTRATION_TAKEN',
-      'VEHICLE_BOOKING_CONFLICT',
-    ]).toContain(
+    expect(['CONCURRENT_UPDATE', 'VEHICLE_BOOKING_CONFLICT']).toContain(
       (results.find((r) => r.status === 'rejected') as PromiseRejectedResult)
         .reason.code,
     );

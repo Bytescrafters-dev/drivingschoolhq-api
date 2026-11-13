@@ -47,9 +47,10 @@ import {
 } from '../availability/booking-period.js';
 import { distanceOf } from '../availability/interfaces/booking-record.response.js';
 import {
-  actualCharge,
+  displayCharge,
   parseRate,
   rentalCharge,
+  returnCharge,
 } from '../availability/rental-pricing.js';
 import { VehicleAvailabilityService } from '../availability/vehicle-availability.service.js';
 import {
@@ -378,16 +379,15 @@ export class VehicleRentalsInService {
         },
         rental.handoverOdometerKm,
       );
-      const computed = actualCharge({
-        ...rental,
-        returnedAt: at,
-        returnOdometerKm: input.odometerKm,
-      })!;
+      const { computed, finalAmount } = returnCharge(
+        { ...rental, returnedAt: at, returnOdometerKm: input.odometerKm },
+        override,
+      );
       const updated = await this.rentals.markReturned(actor.tenantId, id, {
         returnedAt: at,
         returnOdometerKm: input.odometerKm,
         returnedByTenantUserId: actor.id,
-        finalAmount: override ?? computed,
+        finalAmount,
         ...(input.notes !== undefined
           ? { notes: blankToNull(input.notes) }
           : {}),
@@ -448,42 +448,19 @@ export class VehicleRentalsInService {
     input: RentedVehicleInput,
     meta: RequestMeta,
   ): Promise<Vehicle> {
-    const details = {
-      make: input.make,
-      model: input.model,
-      year: input.year ?? null,
-      transmission: input.transmission ?? null,
-      hasDualControls: input.hasDualControls ?? false,
-    };
     const found = await this.vehicleRepo.findByRegistration(
       actor.tenantId,
       registrationNumber,
     );
     if (!found) {
-      const created = await this.vehicleRepo.create({
-        tenantId: actor.tenantId,
-        ownershipType: VehicleOwnershipType.EXTERNAL,
-        homeBranchId: null,
+      return this.createExternal(
+        actor,
+        branch,
         registrationNumber,
         vehicleClassId,
-        ...details,
-        revenueLicenceNumber: null,
-        revenueLicenceExpiresOn: null,
-        insuranceProvider: null,
-        insurancePolicyNumber: null,
-        insuranceExpiresOn: null,
-        createdByTenantUserId: actor.id,
-      });
-      await this.audit.record({
-        tenantId: actor.tenantId,
-        actorTenantUserId: actor.id,
-        action: TenantAuditAction.EXTERNAL_VEHICLE_CREATED,
-        target: { type: TenantAuditTarget.VEHICLE, id: created.id },
-        branchId: branch.id,
-        metadata: { registrationNumber, vehicleClassId, ...details },
+        input,
         meta,
-      });
-      return created;
+      );
     }
     if (found.ownershipType === VehicleOwnershipType.TENANT_OWNED) {
       throw new AppError(
@@ -503,13 +480,103 @@ export class VehicleRentalsInService {
         'This vehicle is recorded with another class; correct it on the vehicle first',
       );
     }
-    const changed = (Object.keys(details) as (keyof typeof details)[]).some(
-      (key) => vehicle[key] !== details[key],
+    // The latest details the provider gave win, but only those actually sent:
+    // an omitted optional field keeps what another branch recorded.
+    const sent = {
+      make: input.make,
+      model: input.model,
+      ...(input.year !== undefined ? { year: input.year } : {}),
+      ...(input.transmission !== undefined
+        ? { transmission: input.transmission }
+        : {}),
+      ...(input.hasDualControls !== undefined
+        ? { hasDualControls: input.hasDualControls }
+        : {}),
+    };
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    for (const [key, to] of Object.entries(sent)) {
+      const from = vehicle[key as keyof typeof sent];
+      if (from !== to) changes[key] = { from, to };
+    }
+    if (Object.keys(changes).length === 0) return vehicle;
+    const updated = await this.vehicleRepo.update(
+      actor.tenantId,
+      vehicle.id,
+      sent,
     );
-    // The latest details the provider gave win.
-    return changed
-      ? this.vehicleRepo.update(actor.tenantId, vehicle.id, details)
-      : vehicle;
+    await this.audit.record({
+      tenantId: actor.tenantId,
+      actorTenantUserId: actor.id,
+      action: TenantAuditAction.VEHICLE_UPDATED,
+      target: { type: TenantAuditTarget.VEHICLE, id: vehicle.id },
+      branchId: branch.id,
+      metadata: {
+        registrationNumber,
+        changes,
+        reason: 'RENTAL_IN_BOOKING',
+      },
+      meta,
+    });
+    return updated;
+  }
+
+  /** A new EXTERNAL vehicle (status ACTIVE, no home branch), audited. */
+  private async createExternal(
+    actor: AuthenticatedTenantUser,
+    branch: WorkingBranch,
+    registrationNumber: string,
+    vehicleClassId: string,
+    input: RentedVehicleInput,
+    meta: RequestMeta,
+  ): Promise<Vehicle> {
+    const details = {
+      make: input.make,
+      model: input.model,
+      year: input.year ?? null,
+      transmission: input.transmission ?? null,
+      hasDualControls: input.hasDualControls ?? false,
+    };
+    let created: Vehicle;
+    try {
+      created = await this.vehicleRepo.create({
+        tenantId: actor.tenantId,
+        ownershipType: VehicleOwnershipType.EXTERNAL,
+        homeBranchId: null,
+        registrationNumber,
+        vehicleClassId,
+        ...details,
+        revenueLicenceNumber: null,
+        revenueLicenceExpiresOn: null,
+        insuranceProvider: null,
+        insurancePolicyNumber: null,
+        insuranceExpiresOn: null,
+        createdByTenantUserId: actor.id,
+      });
+    } catch (error) {
+      // Another booking created the same vehicle a moment ago (it didn't
+      // exist when we looked); retrying will reuse it.
+      if (
+        error instanceof AppError &&
+        error.code === 'VEHICLE_REGISTRATION_TAKEN'
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'CONCURRENT_UPDATE',
+          'This vehicle was just added by another booking; please try again',
+        );
+      }
+      throw error;
+    }
+    await this.audit.record({
+      tenantId: actor.tenantId,
+      actorTenantUserId: actor.id,
+      action: TenantAuditAction.EXTERNAL_VEHICLE_CREATED,
+      target: { type: TenantAuditTarget.VEHICLE, id: created.id },
+      branchId: branch.id,
+      metadata: { registrationNumber, vehicleClassId, ...details },
+      meta,
+    });
+    return created;
   }
 
   /** The renting branch, locked: one the actor works in, ACTIVE. */
@@ -573,7 +640,7 @@ export class VehicleRentalsInService {
       rental,
       ...bookingFlags(rental, this.clock.now()),
       distanceKm: distanceOf(rental),
-      computedFinalAmount: actualCharge(rental),
+      computedFinalAmount: displayCharge(rental),
       canManage:
         open &&
         atBranch &&

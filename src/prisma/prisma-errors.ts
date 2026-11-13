@@ -19,3 +19,14 @@ export function violatedUniqueIndex(
   const meta = JSON.stringify(error.meta ?? {});
   return candidates.find((name) => meta.includes(name)) ?? 'UNKNOWN';
 }
+
+/**
+ * Whether Postgres aborted the transaction because of a deadlock or a
+ * serialization/write conflict (Prisma P2034). Safe to retry.
+ */
+export function isTransactionConflict(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2034'
+  );
+}

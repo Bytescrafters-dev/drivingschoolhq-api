@@ -599,6 +599,43 @@ describe('Vehicle loans and rentals-out (e2e)', () => {
         .expect(code('VEHICLE_NOT_TENANT_OWNED'));
     });
 
+    it('shows borrowers that a vehicle is rented out, but not to whom', async () => {
+      const { owner, kandyId, vehicleId } = await school('DS1');
+      const kandyManager = await staff(
+        'DS1',
+        owner.token,
+        'kandy-bm@school.lk',
+        'BRANCH_MANAGER',
+        kandyId,
+      );
+      await bookLoan(owner.token, vehicleId, {
+        branchId: kandyId,
+        startsAt: inHours(1),
+        endsAt: inHours(24),
+      }).expect(201);
+      await bookRental(owner.token, vehicleId, {
+        renterName: 'Lanka Films',
+        startsAt: inHours(48),
+        endsAt: inHours(72),
+        rateType: 'FLAT',
+        rateAmount: '5000',
+      }).expect(201);
+      const renterOf = (body: {
+        items: { type: string; renterName: string | null }[];
+      }) => body.items.find((b) => b.type === 'RENTAL_OUT')!.renterName;
+      const home = await http()
+        .get(`/tenant/vehicles/${vehicleId}/bookings`)
+        .set(bearer(owner.token))
+        .expect(200);
+      expect(renterOf(home.body)).toBe('Lanka Films');
+      const borrower = await http()
+        .get(`/tenant/vehicles/${vehicleId}/bookings`)
+        .set(bearer(kandyManager.token))
+        .expect(200);
+      expect(borrower.body.total).toBe(2);
+      expect(renterOf(borrower.body)).toBeNull();
+    });
+
     it('lends only to active branches of the school that offer the class', async () => {
       const { owner, vehicleId } = await school('DS1');
       const period = { startsAt: inHours(1), endsAt: inHours(24) };

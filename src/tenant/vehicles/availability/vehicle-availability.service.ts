@@ -114,7 +114,7 @@ export class VehicleAvailabilityService {
     }
   }
 
-  /** Branches that have (or had) the vehicle on a rental-in. */
+  /** Branches that have (or had) the vehicle on a handed-over rental-in. */
   rentalInBranchIds(tenantId: string, vehicleId: string): Promise<string[]> {
     return this.bookings.rentalInBranchIds(tenantId, vehicleId);
   }

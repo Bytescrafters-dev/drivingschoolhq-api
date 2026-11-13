@@ -115,7 +115,14 @@ export class PrismaVehicleBookingRepository implements VehicleBookingRepository 
     vehicleId: string,
   ): Promise<string[]> {
     const rows = await this.tx.client.branchVehicleAccess.findMany({
-      where: { tenantId, vehicleId, accessType: VehicleAccessType.RENTAL_IN },
+      // Only rentals that actually happened (handed over): one cancelled
+      // before handover doesn't grant lasting visibility.
+      where: {
+        tenantId,
+        vehicleId,
+        accessType: VehicleAccessType.RENTAL_IN,
+        handedOverAt: { not: null },
+      },
       select: { branchId: true },
       distinct: ['branchId'],
     });

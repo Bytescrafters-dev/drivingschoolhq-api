@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable } from '@nestjs/common';
+import { AppError } from '../common/errors/app-error.js';
 import type { Prisma } from '../generated/prisma/client.js';
+import { isTransactionConflict } from './prisma-errors.js';
 import { PrismaService } from './prisma.service.js';
 
 export type DbClient = Prisma.TransactionClient;
@@ -12,6 +14,9 @@ export type DbClient = Prisma.TransactionClient;
  * case participates in the same transaction without passing `tx` around.
  *
  * Do not perform network calls (email, HTTP, etc.) inside `run()`.
+ *
+ * A transaction Postgres aborts as a deadlock or write conflict surfaces as
+ * a retryable 409 CONCURRENT_UPDATE instead of an unexplained 500.
  */
 @Injectable()
 export class TransactionManager {
@@ -27,6 +32,17 @@ export class TransactionManager {
     if (this.storage.getStore()) {
       return work();
     }
-    return this.prisma.$transaction((tx) => this.storage.run(tx, work));
+    return this.prisma
+      .$transaction((tx) => this.storage.run(tx, work))
+      .catch((error: unknown) => {
+        if (isTransactionConflict(error)) {
+          throw new AppError(
+            'CONFLICT',
+            'CONCURRENT_UPDATE',
+            'Another change was saved at the same time; please try again',
+          );
+        }
+        throw error;
+      });
   }
 }
