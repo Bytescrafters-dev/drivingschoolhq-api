@@ -310,14 +310,17 @@ model Tenant {
   createdById String            @db.Uuid
   createdBy   PlatformAdminUser @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
-  subscriptions     TenantSubscription[]
-  access            TenantAccess?
-  users             TenantUser[]
-  userSessions      TenantUserSession[]
-  auditLogs         TenantAuditLog[]
-  platformAuditLogs PlatformAuditLog[]
-  branches          Branch[]
-  vehicles          Vehicle[]
+  subscriptions             TenantSubscription[]
+  access                    TenantAccess?
+  users                     TenantUser[]
+  userSessions              TenantUserSession[]
+  auditLogs                 TenantAuditLog[]
+  platformAuditLogs         PlatformAuditLog[]
+  branches                  Branch[]
+  vehicles                  Vehicle[]
+  customers                 Customer[]
+  customerDrivingConditions CustomerDrivingCondition[]
+  sequences                 TenantSequence[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -398,14 +401,27 @@ enum TenantAccessStatus {
   SUSPENDED
 }
 
+/// Why business access is suspended. PAYMENT_OVERDUE is reserved for the
+/// billing evaluator; platform admins suspend manually with the others.
+enum TenantSuspensionReason {
+  PAYMENT_OVERDUE
+  MANUAL_ADMIN_SUSPENSION
+  SUBSCRIPTION_CANCELLED
+  COMPLIANCE
+  OTHER
+}
+
 /// Whether the tenant may use the SaaS. Separate from TenantUser.status:
-/// suspending a tenant never disables its users.
+/// suspending a tenant never disables its users. A SUSPENDED school is
+/// read-only (TenantAccessGuard). Reason is set exactly while SUSPENDED (CHECK).
 model TenantAccess {
-  id              String             @id @default(uuid()) @db.Uuid
-  tenantId        String             @unique @db.Uuid
-  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  status          TenantAccessStatus @default(ACTIVE)
-  statusChangedAt DateTime           @default(now())
+  id               String                  @id @default(uuid()) @db.Uuid
+  tenantId         String                  @unique @db.Uuid
+  tenant           Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  status           TenantAccessStatus      @default(ACTIVE)
+  statusChangedAt  DateTime                @default(now())
+  suspensionReason TenantSuspensionReason?
+  suspensionNote   String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -495,6 +511,9 @@ model TenantUser {
   handedOverRentalOuts       VehicleRentalOut[]         @relation("RentalOutHandedOverBy")
   returnedRentalOuts         VehicleRentalOut[]         @relation("RentalOutReturnedBy")
   cancelledRentalOuts        VehicleRentalOut[]         @relation("RentalOutCancelledBy")
+  createdCustomers           Customer[]                 @relation("CustomerCreatedBy")
+  deactivatedCustomers       Customer[]                 @relation("CustomerDeactivatedBy")
+  createdDrivingConditions   CustomerDrivingCondition[] @relation("DrivingConditionCreatedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -595,15 +614,16 @@ model Branch {
   currentLicenceId String?              @unique @db.Uuid
   currentLicence   BranchSchoolLicence? @relation("BranchCurrentLicence", fields: [tenantId, id, currentLicenceId], references: [tenantId, branchId, id], onDelete: Restrict)
 
-  assignments     TenantUserBranch[]
-  defaultForUsers TenantUser[]          @relation("TenantUserDefaultBranch")
-  auditLogs       TenantAuditLog[]
-  licences        BranchSchoolLicence[] @relation("BranchLicences")
-  offeredClasses  BranchVehicleClass[]
-  homeVehicles    Vehicle[]             @relation("VehicleHomeBranch")
-  vehicleAccesses BranchVehicleAccess[] @relation("VehicleAccessBranch")
-  lentVehicles    BranchVehicleAccess[] @relation("VehicleAccessLenderBranch")
-  rentalOuts      VehicleRentalOut[]    @relation("RentalOutHomeBranch")
+  assignments         TenantUserBranch[]
+  defaultForUsers     TenantUser[]          @relation("TenantUserDefaultBranch")
+  auditLogs           TenantAuditLog[]
+  licences            BranchSchoolLicence[] @relation("BranchLicences")
+  offeredClasses      BranchVehicleClass[]
+  homeVehicles        Vehicle[]             @relation("VehicleHomeBranch")
+  vehicleAccesses     BranchVehicleAccess[] @relation("VehicleAccessBranch")
+  lentVehicles        BranchVehicleAccess[] @relation("VehicleAccessLenderBranch")
+  rentalOuts          VehicleRentalOut[]    @relation("RentalOutHomeBranch")
+  registeredCustomers Customer[]            @relation("CustomerRegisteredBranch")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1139,4 +1159,156 @@ model VehicleRentalOut {
   @@index([tenantId, homeBranchId, status, startsAt])
   @@index([tenantId, createdByTenantUserId])
   @@map("vehicle_rental_outs")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — customers
+// =============================================================================
+
+/// Per-tenant counters for human-readable numbers (customers now; applications
+/// and invoices later). Incremented with INSERT … ON CONFLICT … RETURNING in
+/// the creating transaction, so numbers are sequential and never reused.
+model TenantSequence {
+  tenantId  String @db.Uuid
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  /// e.g. "CUSTOMER".
+  key       String
+  nextValue Int
+
+  @@id([tenantId, key])
+  @@map("tenant_sequences")
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+/// DMT written-test languages.
+enum PreferredLanguage {
+  SINHALA
+  TAMIL
+  ENGLISH
+}
+
+/// Driving-relevant needs that may require the special medical/DMT workflow.
+/// Operational only — never a clinical record or an eligibility decision.
+enum DrivingConditionType {
+  HEARING_IMPAIRMENT
+  MONOCULAR_VISION
+  PHYSICAL_DISABILITY
+  OTHER
+}
+
+/// A person who receives driving-school services. Tenant-level (school-wide),
+/// not owned by a branch: registeredBranchId only records where they were
+/// first registered. Holds the current profile only — workflow state belongs
+/// to licence applications. At least one identity (NIC or passport) is
+/// required; identities are unique per tenant (CHECKs + unique indexes).
+model Customer {
+  id                 String @id @default(uuid()) @db.Uuid
+  tenantId           String @db.Uuid
+  tenant             Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  registeredBranchId String @db.Uuid
+  registeredBranch   Branch @relation("CustomerRegisteredBranch", fields: [tenantId, registeredBranchId], references: [tenantId, id], onDelete: Restrict)
+  /// Business identifier, "CUS-000001"; never used for authorization.
+  customerNumber     String
+
+  lastName         String
+  otherNames       String
+  nameWithInitials String
+
+  /// As entered (trimmed, uppercased) for display.
+  nicNumber       String?
+  /// Canonical 12-digit NIC used for uniqueness and lookup.
+  nicKey          String?
+  /// Normalized (uppercase, no spaces/hyphens).
+  passportNumber  String?
+  /// ISO 3166-1 alpha-2 issuing country; set exactly with passportNumber.
+  passportCountry String? @db.Char(2)
+
+  dateOfBirth DateTime    @db.Date
+  gender      Gender
+  /// Current value only; the medical assessment records the measured value.
+  heightCm    Int?
+  bloodGroup  BloodGroup?
+
+  /// E.164 (+94… for Sri Lankan numbers).
+  phone String
+  email String?
+
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  district     District
+  postalCode   String?
+
+  /// ISO 3166-1 alpha-2.
+  nationality       String             @default("LK") @db.Char(2)
+  preferredLanguage PreferredLanguage?
+
+  status                    CustomerStatus @default(ACTIVE)
+  deactivatedAt             DateTime?
+  deactivatedByTenantUserId String?        @db.Uuid
+  deactivatedBy             TenantUser?    @relation("CustomerDeactivatedBy", fields: [tenantId, deactivatedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  deactivationReason        String?
+
+  createdByTenantUserId String     @db.Uuid
+  createdBy             TenantUser @relation("CustomerCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  drivingConditions CustomerDrivingCondition[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, customerNumber])
+  @@unique([tenantId, nicKey])
+  @@unique([tenantId, passportCountry, passportNumber])
+  @@index([tenantId, registeredBranchId, status, createdAt])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, status, lastName])
+  /// Exact phone / passport-without-country lookups. Prefix search filters
+  /// within the tenant's rows (pg_trgm when volumes need it).
+  @@index([tenantId, phone])
+  @@index([tenantId, passportNumber])
+  @@index([tenantId, createdByTenantUserId])
+  @@index([tenantId, deactivatedByTenantUserId])
+  @@map("customers")
+}
+
+/// One driving-relevant condition of a customer (at most one per type). The
+/// note is short operational context, never clinical detail.
+model CustomerDrivingCondition {
+  id         String               @id @default(uuid()) @db.Uuid
+  tenantId   String               @db.Uuid
+  tenant     Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customerId String               @db.Uuid
+  customer   Customer             @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  type       DrivingConditionType
+  note       String?
+
+  createdByTenantUserId String     @db.Uuid
+  createdBy             TenantUser @relation("DrivingConditionCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@unique([tenantId, customerId, type])
+  @@index([tenantId, createdByTenantUserId])
+  @@map("customer_driving_conditions")
 }

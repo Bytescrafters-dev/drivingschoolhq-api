@@ -1,5 +1,6 @@
 import type { Request } from 'express';
 import type {
+  TenantAccessStatus,
   TenantRole,
   TenantUserBranchAccess,
 } from '../../../generated/prisma/enums.js';
@@ -24,4 +25,9 @@ export interface AuthenticatedTenantUser {
 
 export interface TenantAuthenticatedRequest extends Request {
   tenantUser?: AuthenticatedTenantUser;
+  /**
+   * The tenant's business access, loaded with the session by TenantAuthGuard
+   * and enforced by TenantAccessGuard. Null when the record is missing.
+   */
+  tenantAccessStatus?: TenantAccessStatus | null;
 }

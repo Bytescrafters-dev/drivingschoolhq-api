@@ -48,12 +48,28 @@ export class PrismaTenantSessionRepository implements TenantSessionRepository {
             defaultBranchId: true,
           },
         },
-        tenant: { select: { id: true, status: true } },
+        tenant: {
+          select: {
+            id: true,
+            status: true,
+            access: { select: { status: true } },
+          },
+        },
       },
     });
     if (!row) return null;
-    const { user, tenant, ...session } = row;
-    return { session, principal: { user, tenant } };
+    const {
+      user,
+      tenant: { access, ...tenant },
+      ...session
+    } = row;
+    return {
+      session,
+      principal: {
+        user,
+        tenant: { ...tenant, accessStatus: access?.status ?? null },
+      },
+    };
   }
 
   findByRefreshTokenHash(hash: string): Promise<TenantSession | null> {

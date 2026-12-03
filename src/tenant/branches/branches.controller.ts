@@ -14,6 +14,7 @@ import { ReqMeta, type RequestMeta } from '../../common/http/request-meta.js';
 import {
   CurrentTenantUser,
   RequireTenantPermissions,
+  TenantAllowWhileSuspended,
   TenantAuth,
 } from '../auth/common/decorators.js';
 import type { AuthenticatedTenantUser } from '../auth/interfaces/authenticated-tenant-user.js';
@@ -124,7 +125,9 @@ export class BranchesController {
 export class MyDefaultBranchController {
   constructor(private readonly branches: BranchesService) {}
 
+  /** A personal UI preference, not business data: allowed while suspended. */
   @Patch('default-branch')
+  @TenantAllowWhileSuspended()
   async setDefault(
     @CurrentTenantUser() actor: AuthenticatedTenantUser,
     @Body() body: SetDefaultBranchDto,

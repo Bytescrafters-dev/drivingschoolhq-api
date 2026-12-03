@@ -64,4 +64,35 @@ describe('tenant role permissions', () => {
       ]),
     ).toBe(false);
   });
+
+  it('lets every role view customers, including their driving conditions', () => {
+    for (const role of Object.values(TenantRole)) {
+      expect(
+        tenantRoleHasPermissions(role, [TenantPermission.CUSTOMERS_VIEW]),
+      ).toBe(true);
+    }
+  });
+
+  it('lets front-office roles register and edit customers', () => {
+    const allowed = Object.values(TenantRole).filter((role) =>
+      tenantRoleHasPermissions(role, [TenantPermission.CUSTOMERS_MANAGE]),
+    );
+    expect(allowed.sort()).toEqual(
+      [
+        TenantRole.ADMIN,
+        TenantRole.BRANCH_MANAGER,
+        TenantRole.FRONT_DESK,
+        TenantRole.OWNER,
+      ].sort(),
+    );
+  });
+
+  it('lets owners, admins and branch managers deactivate customers', () => {
+    const allowed = Object.values(TenantRole).filter((role) =>
+      tenantRoleHasPermissions(role, [TenantPermission.CUSTOMERS_ADMIN]),
+    );
+    expect(allowed.sort()).toEqual(
+      [TenantRole.ADMIN, TenantRole.BRANCH_MANAGER, TenantRole.OWNER].sort(),
+    );
+  });
 });

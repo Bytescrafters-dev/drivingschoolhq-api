@@ -3,6 +3,7 @@ import type {
   District,
   TenantAccessStatus,
   TenantStatus,
+  TenantSuspensionReason,
 } from '../../../generated/prisma/enums.js';
 
 export const TENANT_REPOSITORY = Symbol('TENANT_REPOSITORY');
@@ -25,6 +26,14 @@ export interface Tenant {
 export interface TenantAccess {
   status: TenantAccessStatus;
   statusChangedAt: Date;
+  /** Set exactly while SUSPENDED. */
+  suspensionReason: TenantSuspensionReason | null;
+  suspensionNote: string | null;
+}
+
+export interface TenantSuspension {
+  reason: TenantSuspensionReason;
+  note: string | null;
 }
 
 export interface TenantListItem extends Tenant {
@@ -79,9 +88,11 @@ export interface TenantRepository {
 
   createAccess(tenantId: string, at: Date): Promise<TenantAccess>;
   findAccess(tenantId: string): Promise<TenantAccess | null>;
+  /** `suspension` is required for SUSPENDED and cleared for other statuses. */
   setAccessStatus(
     tenantId: string,
     status: TenantAccessStatus,
     at: Date,
+    suspension?: TenantSuspension | null,
   ): Promise<TenantAccess>;
 }

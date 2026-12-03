@@ -22,6 +22,7 @@ import type {
   Tenant,
   TenantAccess,
   TenantProfileChange,
+  TenantSuspension,
   TenantRepository,
 } from '../../src/platform/tenants/interfaces/tenant.repository.js';
 import type { TenantSessionsService } from '../../src/tenant/sessions/tenant-sessions.service.js';
@@ -97,7 +98,12 @@ export class InMemoryTenantRepository implements TenantRepository {
     return this.patch(id, { status, closedAt });
   }
   async createAccess(tenantId: string, at: Date) {
-    const access = { status: TenantAccessStatus.ACTIVE, statusChangedAt: at };
+    const access: TenantAccess = {
+      status: TenantAccessStatus.ACTIVE,
+      statusChangedAt: at,
+      suspensionReason: null,
+      suspensionNote: null,
+    };
     this.access.set(tenantId, access);
     return access;
   }
@@ -108,8 +114,14 @@ export class InMemoryTenantRepository implements TenantRepository {
     tenantId: string,
     status: TenantAccessStatus,
     at: Date,
+    suspension: TenantSuspension | null = null,
   ) {
-    const access = { status, statusChangedAt: at };
+    const access: TenantAccess = {
+      status,
+      statusChangedAt: at,
+      suspensionReason: suspension?.reason ?? null,
+      suspensionNote: suspension?.note ?? null,
+    };
     this.access.set(tenantId, access);
     return access;
   }

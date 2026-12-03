@@ -10,6 +10,8 @@ export class AppError extends Error {
     readonly kind: AppErrorKind,
     readonly code: string,
     message: string,
+    /** Extra machine-readable context returned to the client. Never secrets. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'AppError';

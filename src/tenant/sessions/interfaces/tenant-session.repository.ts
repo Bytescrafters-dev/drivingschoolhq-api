@@ -1,4 +1,5 @@
 import type {
+  TenantAccessStatus,
   TenantRole,
   TenantUserBranchAccess,
   TenantSessionRevokedReason,
@@ -30,7 +31,12 @@ export interface SessionPrincipal {
     branchAccess: TenantUserBranchAccess;
     defaultBranchId: string;
   };
-  tenant: { id: string; status: TenantStatus };
+  tenant: {
+    id: string;
+    status: TenantStatus;
+    /** Business access (billing/suspension). Null if the record is missing. */
+    accessStatus: TenantAccessStatus | null;
+  };
 }
 
 export interface NewTenantSession {

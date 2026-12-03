@@ -103,7 +103,11 @@ export class InMemoryTenantSessionRepository implements TenantSessionRepository 
           branchAccess: user.branchAccess,
           defaultBranchId: user.defaultBranchId,
         },
-        tenant: { id: tenant.id, status: tenant.status },
+        tenant: {
+          id: tenant.id,
+          status: tenant.status,
+          accessStatus: tenant.accessStatus,
+        },
       },
     };
   }

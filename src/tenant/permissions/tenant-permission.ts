@@ -15,6 +15,12 @@ export const TenantPermission = {
   VEHICLES_OPERATE: 'VEHICLES_OPERATE',
   /** Fleet changes: register, retire, reactivate, transfer. */
   VEHICLES_MANAGE: 'VEHICLES_MANAGE',
+  /** See customers, their profiles and driving conditions (every role). */
+  CUSTOMERS_VIEW: 'CUSTOMERS_VIEW',
+  /** Register and edit customers, including identity and conditions. */
+  CUSTOMERS_MANAGE: 'CUSTOMERS_MANAGE',
+  /** Deactivate and reactivate customers. */
+  CUSTOMERS_ADMIN: 'CUSTOMERS_ADMIN',
 } as const;
 
 export type TenantPermission =

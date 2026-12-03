@@ -1,4 +1,8 @@
-import { normalizeNic, normalizeSriLankanPhone } from './sri-lanka.js';
+import {
+  normalizeNic,
+  normalizeSriLankanPhone,
+  parseNic,
+} from './sri-lanka.js';
 
 describe('normalizeSriLankanPhone', () => {
   it.each([
@@ -39,4 +43,52 @@ describe('normalizeNic', () => {
       expect(normalizeNic(input)).toBeNull();
     },
   );
+});
+
+describe('parseNic', () => {
+  it('converts an old number to the same key as the new number', () => {
+    expect(parseNic('912345678v')).toEqual({
+      display: '912345678V',
+      key: '199123405678',
+      gender: 'MALE',
+      birthDate: '1991-08-21',
+    });
+    expect(parseNic('199123405678')?.key).toBe('199123405678');
+    expect(parseNic('912345678X')?.key).toBe('199123405678');
+  });
+
+  it('decodes women (day + 500)', () => {
+    expect(parseNic('200075012345')).toMatchObject({
+      gender: 'FEMALE',
+      birthDate: '2000-09-06',
+    });
+  });
+
+  it('counts February as 29 days in every year', () => {
+    // 1991 is not a leap year, yet 1 March is day 61 and 31 December 366.
+    expect(parseNic('910611234V')?.birthDate).toBe('1991-03-01');
+    expect(parseNic('913661234V')?.birthDate).toBe('1991-12-31');
+    expect(parseNic('910591234V')?.birthDate).toBe('1991-02-28');
+    // Day 60 is 29 February: real in a leap year, no date otherwise.
+    expect(parseNic('200006012345')?.birthDate).toBe('2000-02-29');
+    expect(parseNic('910601234V')).toMatchObject({ birthDate: null });
+  });
+
+  it('ignores spaces and case', () => {
+    expect(parseNic(' 1991 2340 5678 ')?.display).toBe('199123405678');
+  });
+
+  it.each([
+    '',
+    '91234567V',
+    '9123456789',
+    '910001234V',
+    '913671234V',
+    '915001234V',
+    '918671234V',
+    '189123405678',
+    '19912340567A',
+  ])('rejects %s', (input) => {
+    expect(parseNic(input)).toBeNull();
+  });
 });

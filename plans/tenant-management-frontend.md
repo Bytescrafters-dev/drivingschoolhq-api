@@ -618,7 +618,8 @@ Render it as a timeline: an action label, "by {admin}" (or "System"), the time, 
 
 ## 6. Not available yet (don't build UI for these)
 
-- Changing **tenant access** (suspend/restore), invoices and payments: they come with SaaS billing.
+- Invoices and payments: they come with SaaS billing. (Suspend/restore access is now available;
+  see `plans/tenant-access-suspension.md`.)
 - **Usage** against plan limits for branches, instructors and vehicles. Staff seats are covered by the
   users tab; the branches tab shows the branch list, but there is no usage summary endpoint yet.
 - Creating or editing **branches**, branch licences or offered vehicle classes from the admin

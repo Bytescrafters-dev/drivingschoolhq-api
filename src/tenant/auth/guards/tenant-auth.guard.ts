@@ -100,6 +100,7 @@ export class TenantAuthGuard implements CanActivate {
       branchAccess: user.branchAccess,
       defaultBranchId: user.defaultBranchId,
     };
+    request.tenantAccessStatus = found.principal.tenant.accessStatus;
     return true;
   }
 }

@@ -12,6 +12,7 @@ import { ReqMeta, type RequestMeta } from '../../common/http/request-meta.js';
 import {
   CurrentTenantUser,
   TenantAllowPasswordChangeRequired,
+  TenantAllowWhileSuspended,
   TenantAuth,
 } from './common/decorators.js';
 import {
@@ -53,6 +54,7 @@ export class TenantAuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @TenantAuth()
   @TenantAllowPasswordChangeRequired()
+  @TenantAllowWhileSuspended()
   logout(
     @CurrentTenantUser() actor: AuthenticatedTenantUser,
     @ReqMeta() meta: RequestMeta,
@@ -64,6 +66,7 @@ export class TenantAuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @TenantAuth()
   @TenantAllowPasswordChangeRequired()
+  @TenantAllowWhileSuspended()
   changePassword(
     @CurrentTenantUser() actor: AuthenticatedTenantUser,
     @Body() body: TenantChangePasswordDto,

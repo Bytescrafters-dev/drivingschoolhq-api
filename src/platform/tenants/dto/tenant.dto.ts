@@ -3,6 +3,7 @@ import {
   IsDefined,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -18,6 +19,7 @@ import {
   District,
   TenantAccessStatus,
   TenantStatus,
+  type TenantSuspensionReason,
 } from '../../../generated/prisma/enums.js';
 import {
   PASSWORD_MAX_LENGTH,
@@ -34,6 +36,7 @@ import { Trim } from '../../../common/validation/validation-pipe.js';
 import { LKR_AMOUNT_PATTERN } from '../../../common/money/lkr.js';
 import { DS_CODE_MESSAGE, DS_CODE_PATTERN } from '../common/ds-code.js';
 import { MAX_GRACE_PERIOD_DAYS } from '../../subscriptions/subscriptions.service.js';
+import { MANUAL_SUSPENSION_REASONS } from '../common/suspension.js';
 
 /** Normalises to +94XXXXXXXXX when possible; invalid input fails @Matches. */
 const SriLankanPhone = () =>
@@ -203,6 +206,25 @@ export class CloseTenantDto {
   @IsString()
   @Length(1, 500)
   reason!: string;
+}
+
+export class SuspendTenantDto {
+  @IsIn([...MANUAL_SUSPENSION_REASONS])
+  reason!: TenantSuspensionReason;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @Length(1, 500)
+  note?: string;
+}
+
+export class RestoreTenantAccessDto {
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @Length(1, 500)
+  note?: string;
 }
 
 export class ListTenantsQuery {

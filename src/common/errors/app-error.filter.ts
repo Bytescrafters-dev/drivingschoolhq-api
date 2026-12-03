@@ -17,7 +17,8 @@ const STATUS_BY_KIND: Record<AppErrorKind, HttpStatus> = {
 };
 
 /**
- * Gives every HTTP error the same `{ statusCode, code, message }` shape.
+ * Gives every HTTP error the same `{ statusCode, code, message }` shape
+ * (plus `details` when an AppError carries them).
  * AppErrors carry their own code; framework HttpExceptions (throttling,
  * ParseUUIDPipe, unknown routes) get the HTTP status name as code.
  * Unknown errors fall through to Nest's default 500 handler (no details leaked).
@@ -29,9 +30,12 @@ export class AppErrorFilter implements ExceptionFilter {
 
     if (error instanceof AppError) {
       const statusCode = STATUS_BY_KIND[error.kind];
-      response
-        .status(statusCode)
-        .json({ statusCode, code: error.code, message: error.message });
+      response.status(statusCode).json({
+        statusCode,
+        code: error.code,
+        message: error.message,
+        ...(error.details ? { details: error.details } : {}),
+      });
       return;
     }
 

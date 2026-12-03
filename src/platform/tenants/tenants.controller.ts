@@ -22,7 +22,9 @@ import {
   CloseTenantDto,
   CreateTenantDto,
   ListTenantsQuery,
+  RestoreTenantAccessDto,
   SubscriptionTermsDto,
+  SuspendTenantDto,
   UpdateTenantDto,
 } from './dto/tenant.dto.js';
 import {
@@ -166,6 +168,34 @@ export class TenantsController {
   ): Promise<TenantDetailsResponse> {
     return toTenantDetailsResponse(
       await this.tenants.reopen(actor, id, body, meta),
+    );
+  }
+
+  @Post(':id/suspend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermissions(PlatformPermission.TENANT_ACCESS_MANAGE)
+  async suspend(
+    @CurrentPlatformAdmin() actor: AuthenticatedPlatformAdmin,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: SuspendTenantDto,
+    @ReqMeta() meta: RequestMeta,
+  ): Promise<TenantDetailsResponse> {
+    return toTenantDetailsResponse(
+      await this.tenants.suspend(actor, id, body, meta),
+    );
+  }
+
+  @Post(':id/restore-access')
+  @HttpCode(HttpStatus.OK)
+  @RequirePlatformPermissions(PlatformPermission.TENANT_ACCESS_MANAGE)
+  async restoreAccess(
+    @CurrentPlatformAdmin() actor: AuthenticatedPlatformAdmin,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: RestoreTenantAccessDto,
+    @ReqMeta() meta: RequestMeta,
+  ): Promise<TenantDetailsResponse> {
+    return toTenantDetailsResponse(
+      await this.tenants.restoreAccess(actor, id, body, meta),
     );
   }
 }

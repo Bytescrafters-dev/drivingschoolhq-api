@@ -6,6 +6,9 @@ const ALL_PERMISSIONS = Object.values(P);
 /** Day-to-day vehicle work every role does (front desk, instructors…). */
 const VEHICLE_WORK = [P.VEHICLES_VIEW, P.VEHICLES_OPERATE] as const;
 
+/** Front-office customer work: register and keep profiles up to date. */
+const CUSTOMER_DESK = [P.CUSTOMERS_VIEW, P.CUSTOMERS_MANAGE] as const;
+
 /** Single source of truth for what each tenant role may do. */
 export const TENANT_ROLE_PERMISSIONS: Readonly<
   Record<TenantRole, readonly P[]>
@@ -18,6 +21,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.INSTRUCTORS_MANAGE,
     ...VEHICLE_WORK,
     P.VEHICLES_MANAGE,
+    ...CUSTOMER_DESK,
+    P.CUSTOMERS_ADMIN,
   ],
   [TenantRole.BRANCH_MANAGER]: [
     P.STAFF_MANAGE,
@@ -25,10 +30,24 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.INSTRUCTORS_MANAGE,
     ...VEHICLE_WORK,
     P.VEHICLES_MANAGE,
+    ...CUSTOMER_DESK,
+    P.CUSTOMERS_ADMIN,
   ],
-  [TenantRole.FRONT_DESK]: [P.INSTRUCTORS_VIEW, ...VEHICLE_WORK],
-  [TenantRole.INSTRUCTOR]: [P.INSTRUCTORS_VIEW, ...VEHICLE_WORK],
-  [TenantRole.ACCOUNTANT]: [P.INSTRUCTORS_VIEW, ...VEHICLE_WORK],
+  [TenantRole.FRONT_DESK]: [
+    P.INSTRUCTORS_VIEW,
+    ...VEHICLE_WORK,
+    ...CUSTOMER_DESK,
+  ],
+  [TenantRole.INSTRUCTOR]: [
+    P.INSTRUCTORS_VIEW,
+    ...VEHICLE_WORK,
+    P.CUSTOMERS_VIEW,
+  ],
+  [TenantRole.ACCOUNTANT]: [
+    P.INSTRUCTORS_VIEW,
+    ...VEHICLE_WORK,
+    P.CUSTOMERS_VIEW,
+  ],
 };
 
 export function tenantRoleHasPermissions(

@@ -6,6 +6,7 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { ClockModule } from './common/clock/clock.js';
+import { CustomersModule } from './customers/customers.module.js';
 import { AppErrorFilter } from './common/errors/app-error.filter.js';
 import { createValidationPipe } from './common/validation/validation-pipe.js';
 import { type Env, validateEnv } from './config/env.js';
@@ -34,6 +35,7 @@ import { TenantModule } from './tenant/tenant.module.js';
     ClockModule,
     PlatformModule,
     TenantModule,
+    CustomersModule,
   ],
   controllers: [AppController],
   providers: [

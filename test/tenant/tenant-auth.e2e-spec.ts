@@ -227,7 +227,7 @@ describe('Tenant user authentication (e2e)', () => {
     const tenantId = await onboard('DS1');
     await prisma.tenantAccess.update({
       where: { tenantId },
-      data: { status: 'SUSPENDED' },
+      data: { status: 'SUSPENDED', suspensionReason: 'COMPLIANCE' },
     });
     const res = await login('DS1', 'owner@school.lk', TEMP).expect(200);
     await http()

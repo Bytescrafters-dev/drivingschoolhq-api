@@ -5,11 +5,13 @@ import type { RequestMeta } from '../../common/http/request-meta.js';
 import { PasswordHasher } from '../../common/security/password-hasher.js';
 import { normalizeSriLankanPhone } from '../../common/text/sri-lanka.js';
 import { DS_CODE_MESSAGE, normalizeDsCode } from './common/ds-code.js';
+import { MANUAL_SUSPENSION_REASONS } from './common/suspension.js';
 import {
   type District,
   TenantAccessStatus,
   TenantSessionRevokedReason,
   TenantStatus,
+  type TenantSuspensionReason,
 } from '../../generated/prisma/enums.js';
 import { TransactionManager } from '../../prisma/transaction-manager.js';
 import { BranchProvisioningService } from '../../tenant/branches/branch-provisioning.service.js';
@@ -83,6 +85,10 @@ export interface TenantDetails {
  *   never changes users or data;
  *   reopening starts a new subscription and restores access;
  * - CLOSED tenants cannot be edited until reopened;
+ * - platform admins suspend/restore business access manually (the school
+ *   becomes read-only; users and sessions are untouched). The future billing
+ *   evaluator must recompute access from blocking invoices *and* a manual
+ *   suspension, never just clear it;
  * - every change locks the tenant row and is audited in the same transaction.
  */
 @Injectable()
@@ -279,12 +285,114 @@ export class TenantsService {
       if (!access) {
         await this.tenants.createAccess(id, now);
       } else if (access.status !== TenantAccessStatus.ACTIVE) {
+        // Also clears any suspension reason.
         await this.tenants.setAccessStatus(id, TenantAccessStatus.ACTIVE, now);
       }
       await this.audited(actor, id, PlatformAuditAction.TENANT_REOPENED, meta, {
         accessStatus: { from: access?.status ?? null, to: 'ACTIVE' },
+        previousSuspensionReason: access?.suspensionReason ?? null,
       });
       await this.subscriptions.startSubscription(actor, id, terms, meta);
+    });
+    return this.get(id);
+  }
+
+  /** Manually suspends business access: the school becomes read-only. */
+  async suspend(
+    actor: AuthenticatedPlatformAdmin,
+    id: string,
+    input: { reason: TenantSuspensionReason; note?: string | null },
+    meta: RequestMeta,
+  ): Promise<TenantDetails> {
+    if (!MANUAL_SUSPENSION_REASONS.has(input.reason)) {
+      throw new AppError(
+        'BAD_REQUEST',
+        'INVALID_SUSPENSION_REASON',
+        'This suspension reason is set by billing, not manually',
+      );
+    }
+    const note = optionalNote(input.note);
+    await this.tx.run(async () => {
+      const current = await this.lock(id);
+      if (current.status === TenantStatus.CLOSED) {
+        throw new AppError(
+          'CONFLICT',
+          'TENANT_CLOSED',
+          'A closed tenant cannot be suspended',
+        );
+      }
+      const access = await this.tenants.findAccess(id);
+      if (access?.status === TenantAccessStatus.SUSPENDED) {
+        throw new AppError(
+          'CONFLICT',
+          'TENANT_ALREADY_SUSPENDED',
+          'Tenant access is already suspended',
+        );
+      }
+      const now = this.clock.now();
+      if (!access) await this.tenants.createAccess(id, now);
+      await this.tenants.setAccessStatus(
+        id,
+        TenantAccessStatus.SUSPENDED,
+        now,
+        { reason: input.reason, note },
+      );
+      await this.audited(
+        actor,
+        id,
+        PlatformAuditAction.TENANT_SUSPENDED,
+        meta,
+        {
+          reason: input.reason,
+          note,
+          accessStatus: { from: access?.status ?? null, to: 'SUSPENDED' },
+        },
+      );
+    });
+    return this.get(id);
+  }
+
+  /** Lifts a suspension: business access becomes ACTIVE again. */
+  async restoreAccess(
+    actor: AuthenticatedPlatformAdmin,
+    id: string,
+    input: { note?: string | null },
+    meta: RequestMeta,
+  ): Promise<TenantDetails> {
+    const note = optionalNote(input.note);
+    await this.tx.run(async () => {
+      const current = await this.lock(id);
+      if (current.status === TenantStatus.CLOSED) {
+        throw new AppError(
+          'CONFLICT',
+          'TENANT_CLOSED',
+          'A closed tenant must be reopened (which restores access) instead',
+        );
+      }
+      const access = await this.tenants.findAccess(id);
+      if (access?.status !== TenantAccessStatus.SUSPENDED) {
+        throw new AppError(
+          'CONFLICT',
+          'TENANT_NOT_SUSPENDED',
+          'Tenant access is not suspended',
+        );
+      }
+      await this.tenants.setAccessStatus(
+        id,
+        TenantAccessStatus.ACTIVE,
+        this.clock.now(),
+      );
+      await this.audited(
+        actor,
+        id,
+        PlatformAuditAction.TENANT_ACCESS_RESTORED,
+        meta,
+        {
+          note,
+          previousReason: access.suspensionReason,
+          accessStatus: { from: 'SUSPENDED', to: 'ACTIVE' },
+        },
+      );
     });
     return this.get(id);
   }
@@ -377,4 +485,9 @@ function requireReason(reason: string): string {
 
 function tenantNotFound(): AppError {
   return new AppError('NOT_FOUND', 'TENANT_NOT_FOUND', 'Tenant not found');
+}
+
+function optionalNote(note: string | null | undefined): string | null {
+  const trimmed = note?.trim();
+  return trimmed ? trimmed : null;
 }

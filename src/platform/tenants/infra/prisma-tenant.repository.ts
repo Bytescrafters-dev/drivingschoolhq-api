@@ -11,6 +11,7 @@ import type {
   NewTenant,
   Tenant,
   TenantAccess,
+  TenantSuspension,
   TenantListFilter,
   TenantListItem,
   TenantProfileChange,
@@ -35,6 +36,8 @@ const TENANT_SELECT = {
 const ACCESS_SELECT = {
   status: true,
   statusChangedAt: true,
+  suspensionReason: true,
+  suspensionNote: true,
 } as const satisfies Prisma.TenantAccessSelect;
 
 function dsCodeTaken(error: unknown): never {
@@ -177,10 +180,16 @@ export class PrismaTenantRepository implements TenantRepository {
     tenantId: string,
     status: TenantAccessStatus,
     at: Date,
+    suspension: TenantSuspension | null = null,
   ): Promise<TenantAccess> {
     return this.tx.client.tenantAccess.update({
       where: { tenantId },
-      data: { status, statusChangedAt: at },
+      data: {
+        status,
+        statusChangedAt: at,
+        suspensionReason: suspension?.reason ?? null,
+        suspensionNote: suspension?.note ?? null,
+      },
       select: ACCESS_SELECT,
     });
   }

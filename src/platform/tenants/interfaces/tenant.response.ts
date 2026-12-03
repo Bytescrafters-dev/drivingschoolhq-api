@@ -5,6 +5,7 @@ import type {
   TenantRole,
   TenantStatus,
   TenantSubscriptionStatus,
+  TenantSuspensionReason,
   TenantUserStatus,
 } from '../../../generated/prisma/enums.js';
 import { toIsoDate } from '../../../common/time/calendar-date.js';
@@ -93,7 +94,12 @@ export interface TenantOwnerResponse {
 }
 
 export interface TenantDetailsResponse extends TenantResponse {
-  access: { status: TenantAccessStatus; statusChangedAt: Date } | null;
+  access: {
+    status: TenantAccessStatus;
+    statusChangedAt: Date;
+    suspensionReason: TenantSuspensionReason | null;
+    suspensionNote: string | null;
+  } | null;
   subscription: ActiveTenantSubscriptionResponse | null;
   scheduledSubscription: TenantSubscriptionResponse | null;
   owner: TenantOwnerResponse | null;
@@ -211,6 +217,8 @@ export function toTenantDetailsResponse(
       ? {
           status: details.access.status,
           statusChangedAt: details.access.statusChangedAt,
+          suspensionReason: details.access.suspensionReason,
+          suspensionNote: details.access.suspensionNote,
         }
       : null,
     subscription: toActiveSubscriptionResponse(

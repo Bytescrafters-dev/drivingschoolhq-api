@@ -3,6 +3,7 @@ import {
   TenantAccessStatus,
   TenantStatus,
   TenantSubscriptionStatus,
+  TenantSuspensionReason,
 } from '../../generated/prisma/enums.js';
 import { META, expectAppError } from '../../../test/support/fakes.js';
 import { tenancySetup } from '../../../test/support/tenancy-unit.js';
@@ -270,6 +271,7 @@ describe('TenantsService', () => {
         created.tenant.id,
         TenantAccessStatus.SUSPENDED,
         new Date(),
+        { reason: TenantSuspensionReason.COMPLIANCE, note: null },
       );
 
       const reopened = await service.reopen(
@@ -283,7 +285,10 @@ describe('TenantsService', () => {
         status: TenantStatus.ACTIVE,
         closedAt: null,
       });
-      expect(reopened.access?.status).toBe(TenantAccessStatus.ACTIVE);
+      expect(reopened.access).toMatchObject({
+        status: TenantAccessStatus.ACTIVE,
+        suspensionReason: null,
+      });
       expect(reopened.subscription?.id).not.toBe(created.subscription?.id);
       expect(reopened.owner?.id).toBe(created.owner?.id);
       expect(
@@ -303,6 +308,146 @@ describe('TenantsService', () => {
         'TENANT_NOT_CLOSED',
       );
     });
+  });
+});
+
+describe('TenantsService access suspension', () => {
+  async function created() {
+    const ctx = tenancySetup();
+    const { price } = ctx.subscribablePrice();
+    const details = await ctx.service.createTenant(
+      ctx.actor,
+      createInput(price.id),
+      META,
+    );
+    return { ...ctx, tenantId: details.tenant.id };
+  }
+
+  it('suspends with a reason, keeps users and sessions, and audits', async () => {
+    const { service, actor, tenantId, audit, users, tenantSessions } =
+      await created();
+
+    const details = await service.suspend(
+      actor,
+      tenantId,
+      {
+        reason: TenantSuspensionReason.MANUAL_ADMIN_SUSPENSION,
+        note: ' Contract dispute ',
+      },
+      META,
+    );
+
+    expect(details.access).toMatchObject({
+      status: TenantAccessStatus.SUSPENDED,
+      suspensionReason: TenantSuspensionReason.MANUAL_ADMIN_SUSPENSION,
+      suspensionNote: 'Contract dispute',
+    });
+    expect(users.rows.every((u) => u.status === 'ACTIVE')).toBe(true);
+    expect(tenantSessions.revocations).toEqual([]);
+    expect(audit.entries.at(-1)).toMatchObject({
+      action: PlatformAuditAction.TENANT_SUSPENDED,
+      tenantId,
+      metadata: {
+        reason: 'MANUAL_ADMIN_SUSPENSION',
+        note: 'Contract dispute',
+        accessStatus: { from: 'ACTIVE', to: 'SUSPENDED' },
+      },
+    });
+  });
+
+  it('restores access, clears the reason and audits', async () => {
+    const { service, actor, tenantId, audit } = await created();
+    await service.suspend(
+      actor,
+      tenantId,
+      { reason: TenantSuspensionReason.COMPLIANCE },
+      META,
+    );
+
+    const details = await service.restoreAccess(
+      actor,
+      tenantId,
+      { note: 'Resolved' },
+      META,
+    );
+
+    expect(details.access).toMatchObject({
+      status: TenantAccessStatus.ACTIVE,
+      suspensionReason: null,
+      suspensionNote: null,
+    });
+    expect(audit.entries.at(-1)).toMatchObject({
+      action: PlatformAuditAction.TENANT_ACCESS_RESTORED,
+      metadata: { note: 'Resolved', previousReason: 'COMPLIANCE' },
+    });
+  });
+
+  it('refuses to suspend twice or restore an unsuspended tenant', async () => {
+    const { service, actor, tenantId } = await created();
+    await expectAppError(
+      service.restoreAccess(actor, tenantId, {}, META),
+      'TENANT_NOT_SUSPENDED',
+    );
+    await service.suspend(
+      actor,
+      tenantId,
+      { reason: TenantSuspensionReason.OTHER },
+      META,
+    );
+    await expectAppError(
+      service.suspend(
+        actor,
+        tenantId,
+        { reason: TenantSuspensionReason.OTHER },
+        META,
+      ),
+      'TENANT_ALREADY_SUSPENDED',
+    );
+  });
+
+  it('refuses to suspend a closed tenant', async () => {
+    const { service, actor, tenants } = tenancySetup();
+    const tenant = tenants.seed({
+      status: TenantStatus.CLOSED,
+      closedAt: new Date(),
+    });
+    await expectAppError(
+      service.suspend(
+        actor,
+        tenant.id,
+        { reason: TenantSuspensionReason.OTHER },
+        META,
+      ),
+      'TENANT_CLOSED',
+    );
+  });
+
+  it('refuses to restore access of a closed tenant (reopen restores it)', async () => {
+    const { service, actor, tenantId } = await created();
+    await service.suspend(
+      actor,
+      tenantId,
+      { reason: TenantSuspensionReason.OTHER },
+      META,
+    );
+    await service.close(actor, tenantId, 'Leaving', META);
+    await expectAppError(
+      service.restoreAccess(actor, tenantId, {}, META),
+      'TENANT_CLOSED',
+    );
+  });
+
+  it('leaves PAYMENT_OVERDUE to billing', async () => {
+    const { service, actor, tenantId } = await created();
+    await expectAppError(
+      service.suspend(
+        actor,
+        tenantId,
+        { reason: TenantSuspensionReason.PAYMENT_OVERDUE },
+        META,
+      ),
+      'INVALID_SUSPENSION_REASON',
+    );
   });
 });
 
