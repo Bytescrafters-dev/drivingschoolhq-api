@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -31,6 +32,7 @@ import {
   DeactivateCustomerDto,
   ListCustomersQuery,
   ReplaceDrivingConditionsDto,
+  SetProfilePhotoDto,
   UpdateCustomerDto,
 } from './dto/customer.dto.js';
 import {
@@ -146,5 +148,41 @@ export class CustomersController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return toCustomerResponse(await this.customers.reactivate(actor, id, meta));
+  }
+
+  /** Sets or replaces the current photo with a finished upload. */
+  @Put(':id/profile-photo')
+  @RequireTenantPermissions(TenantPermission.CUSTOMERS_MANAGE)
+  async setProfilePhoto(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: SetProfilePhotoDto,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return toCustomerResponse(
+      await this.customers.setProfilePhoto(actor, id, body.fileId, meta),
+    );
+  }
+
+  @Delete(':id/profile-photo')
+  @RequireTenantPermissions(TenantPermission.CUSTOMERS_MANAGE)
+  async removeProfilePhoto(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return toCustomerResponse(
+      await this.customers.removeProfilePhoto(actor, id, meta),
+    );
+  }
+
+  /** A short-lived signed URL; fetch it when showing the photo. */
+  @Get(':id/profile-photo')
+  @RequireTenantPermissions(TenantPermission.CUSTOMERS_VIEW)
+  profilePhotoUrl(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.customers.profilePhotoUrl(actor, id);
   }
 }

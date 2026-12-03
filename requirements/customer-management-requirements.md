@@ -1024,7 +1024,7 @@ CUSTOMER_UPDATE
 CUSTOMER_DEACTIVATE
 ```
 
-Potential document permissions belong to Customer Documents / Chunk 9B.
+Profile-photo access follows customer permissions (Chunk 9B). Document permissions belong to the licence-application chunks.
 
 Do not create unnecessary permission granularity if project conventions use broader permissions.
 
@@ -1073,9 +1073,9 @@ Follow existing project logging/redaction conventions.
 
 ---
 
-# 33. Customer Documents — Separate Subchunk
+# 33. Customer Files — Photo Only (Separate Subchunk)
 
-Do not block Customer Core on document upload implementation.
+Do not block Customer Core on file-storage implementation.
 
 Recommended sequencing:
 
@@ -1084,58 +1084,71 @@ Chunk 9A
 Customer Core
 
 Chunk 9B
-Customer Documents
+File storage foundation (S3) + Customer profile photo
 ```
 
-Chunk 9A should be fully usable without document storage.
+Chunk 9A should be fully usable without file storage.
+
+The Customer stores exactly one kind of file: the current profile photo (§24).
+
+The Customer does **not** hold identity or other documents. There is no
+`CustomerDocument` entity.
 
 ---
 
-# 34. Future Customer Documents
+# 34. Documents Belong to Licence Applications
 
-Customer-level reusable documents may later include:
-
-```text
-NIC
-PASSPORT
-BIRTH_CERTIFICATE
-EXISTING_DRIVING_LICENCE
-OTHER
-```
-
-Keep these separate from application-specific documents.
-
-Future distinction:
+Documents such as:
 
 ```text
-CustomerDocument
-= reusable person-level document
-
-ApplicationDocument
-= document associated with a particular LicenceApplication
+NIC / passport copy
+birth certificate
+medical certificate
+DMT payment receipt
+existing driving licence
+other application documents
 ```
 
-Do not put every uploaded file into one undifferentiated document bucket.
+are collected **per licence application**, not per customer.
+
+Rationale:
+
+- driving schools already collect and keep hard copies;
+- each application is its own record of what was checked for it;
+- the same document (e.g. NIC) may be collected again for a later
+  application; this repetition is accepted.
+
+The source of truth for a document is its **collection status** on the
+application checklist (collected or not, who marked it, when). Uploading a
+soft copy is **optional**:
+
+```text
+Licence application created
+    ↓
+System shows the documents to collect (from configured requirements)
+    ↓
+Staff mark each document as collected (checkbox / switch)  ← required evidence
+    ↓
+Staff may optionally upload a scan                          ← optional
+```
+
+Schools that do not scan documents must be able to use the full workflow
+without ever uploading a file. Schools that want soft copies can keep them.
+
+Detailed design notes for the future application chunks:
+`requirements/application-documents-design-notes.md`.
 
 ---
 
-# 35. Medical Certificate Is Not a Customer Document by Default
+# 35. Medical Certificate and Payment Receipts
 
-Do not implement medical certificate as a generic Customer document in Chunk 9B.
+The medical certificate's business data (certificate number, issue/expiry,
+outcome) belongs to `MedicalAssessment`; payment details belong to the
+relevant payment record.
 
-Its business meaning belongs to the application medical workflow.
-
-Future:
-
-```text
-LicenceApplication
-    ↓
-MedicalAssessment
-    ↓
-Medical Certificate / Document
-```
-
-This preserves correct ownership and history.
+The application document checklist only records that the paper was
+collected (and optionally its scan), and links to those domain records
+rather than duplicating their data.
 
 ---
 
@@ -1298,26 +1311,25 @@ Implement:
 
 ---
 
-# 42. Chunk 9B — Customer Documents
+# 42. Chunk 9B — File Storage Foundation and Customer Profile Photo
 
 After Customer Core is stable, implement separately:
 
-1. `CustomerDocument`.
-2. Secure file storage/access.
-3. NIC document.
-4. Passport document.
-5. Birth certificate.
-6. Existing driving licence.
-7. Other reusable customer documents.
-8. Document metadata.
-9. RBAC.
-10. Audit.
-11. Tenant isolation.
-12. Secure download/access rules.
+1. Secure private object storage (S3) behind a storage abstraction.
+2. Immutable stored-file records (a replaced file is never overwritten).
+3. Upload validation (MIME type, size, file signature).
+4. Short-lived signed access after tenant and permission checks.
+5. Reference-aware deletion (a referenced file can never be deleted).
+6. Customer current profile photo: set, replace, remove, view.
+7. RBAC, audit and tenant isolation for all of the above.
 
-Do not add application-specific medical/test documents here.
+Do not implement customer documents. Application documents (checklist with
+collected status + optional scans) are built with the licence-application
+chunks and reuse this storage foundation.
 
-The Customer profile photograph is not an `ApplicationDocument`. It is the Customer's current image/file reference. A future `ApplicantSnapshot` will preserve the immutable photo reference used by each LicenceApplication.
+The Customer profile photograph is not an application document. It is the
+Customer's current image/file reference. A future `ApplicantSnapshot` will
+preserve the immutable photo reference used by each LicenceApplication.
 
 ---
 
@@ -1378,13 +1390,12 @@ Later:
 ```text
 Customer
    │
-   ├── CustomerDocument[]
-   │
    ├── CustomerVehicle[]
    │
    └── LicenceApplication[]
           │
           ├── ApplicantSnapshot
+          ├── ApplicationDocument[]  (collected status + optional scan)
           ├── MedicalAssessment
           ├── application eligibility / restrictions
           └── special trial vehicle requirements

@@ -45,6 +45,12 @@ export interface DrivingCondition {
   note: string | null;
 }
 
+/** The current profile photo (an immutable stored file). */
+export interface ProfilePhotoRef {
+  fileId: string;
+  uploadedAt: Date;
+}
+
 export interface PersonRef {
   id: string;
   fullName: string;
@@ -65,6 +71,7 @@ export interface CustomerSummary {
   status: CustomerStatus;
   registeredBranch: { id: string; name: string };
   conditionTypes: DrivingConditionType[];
+  profilePhoto: ProfilePhotoRef | null;
   createdAt: Date;
 }
 
@@ -80,6 +87,22 @@ export interface Customer extends CustomerProfile, CustomerIdentity {
   createdBy: PersonRef;
   createdAt: Date;
   updatedAt: Date;
+  drivingConditions: DrivingCondition[];
+  profilePhoto: ProfilePhotoRef | null;
+}
+
+/**
+ * What a row lock returns: the customer's own columns plus its conditions.
+ * Deliberately one relation at most, so the read inside a transaction never
+ * issues parallel queries on the transaction's single connection.
+ */
+export interface LockedCustomer extends CustomerProfile, CustomerIdentity {
+  id: string;
+  tenantId: string;
+  registeredBranchId: string;
+  status: CustomerStatus;
+  deactivationReason: string | null;
+  profilePhotoFileId: string | null;
   drivingConditions: DrivingCondition[];
 }
 
@@ -109,6 +132,15 @@ export interface IdentityQuery {
   passportCountry?: string;
 }
 
+/** The identifiers needed to name a duplicate; no relations. */
+export interface IdentityMatch {
+  id: string;
+  customerNumber: string;
+  nicNumber: string | null;
+  passportNumber: string | null;
+  passportCountry: string | null;
+}
+
 export type CustomerSort = 'createdAt' | 'name' | 'customerNumber';
 
 export interface CustomerListFilter {
@@ -128,13 +160,19 @@ export interface CustomerRepository {
   create(customer: NewCustomer): Promise<string>;
   findById(tenantId: string, id: string): Promise<Customer | null>;
   /** SELECT … FOR UPDATE; call inside a transaction. */
-  lockById(tenantId: string, id: string): Promise<Customer | null>;
+  lockById(tenantId: string, id: string): Promise<LockedCustomer | null>;
   /** Same duplicate errors as create. */
   update(tenantId: string, id: string, change: CustomerChange): Promise<void>;
   setStatus(
     tenantId: string,
     id: string,
     change: CustomerStatusChange,
+  ): Promise<void>;
+  /** Points the current photo at an AVAILABLE file (null removes it). */
+  setProfilePhoto(
+    tenantId: string,
+    id: string,
+    fileId: string | null,
   ): Promise<void>;
   /** Makes the customer's conditions exactly `conditions` (one per type). */
   replaceConditions(
@@ -148,6 +186,14 @@ export interface CustomerRepository {
     tenantId: string,
     query: IdentityQuery,
   ): Promise<CustomerSummary[]>;
+  /**
+   * Same matches as findByIdentity, flat (safe to call inside a transaction:
+   * no relation queries).
+   */
+  findIdentityMatches(
+    tenantId: string,
+    query: IdentityQuery,
+  ): Promise<IdentityMatch[]>;
   list(
     tenantId: string,
     filter: CustomerListFilter,

@@ -42,4 +42,12 @@ export function applyTestEnv(): void {
   process.env.TRUST_PROXY = 'false';
   // Background jobs would race with test fixtures; tests invoke them directly.
   process.env.JOBS_ENABLED = 'false';
+  // Local S3 (SeaweedFS from docker-compose) for the S3 adapter test; e2e
+  // suites replace the storage with an in-memory fake.
+  process.env.S3_BUCKET ??= 'drivingschoolhq-test';
+  process.env.S3_REGION ??= 'us-east-1';
+  process.env.S3_ENDPOINT ??= 'http://localhost:8333';
+  process.env.S3_FORCE_PATH_STYLE ??= 'true';
+  process.env.AWS_ACCESS_KEY_ID ??= 'test';
+  process.env.AWS_SECRET_ACCESS_KEY ??= 'test-secret-key';
 }

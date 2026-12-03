@@ -9,8 +9,13 @@ import {
   ISO_DATE_PATTERN,
   toIsoDate,
 } from '../common/time/calendar-date.js';
-import { CustomerStatus } from '../generated/prisma/enums.js';
+import {
+  CustomerStatus,
+  StoredFilePurpose,
+} from '../generated/prisma/enums.js';
 import { TransactionManager } from '../prisma/transaction-manager.js';
+import type { SignedUrl } from '../storage/interfaces/object-storage.js';
+import { StorageService } from '../storage/storage.service.js';
 import type { AuthenticatedTenantUser } from '../tenant/auth/interfaces/authenticated-tenant-user.js';
 import {
   TenantAuditAction,
@@ -48,6 +53,8 @@ import {
   type CustomerSort,
   type CustomerSummary,
   type DrivingCondition,
+  type IdentityMatch,
+  type LockedCustomer,
 } from './interfaces/customer.repository.js';
 
 /** Profile as typed; `dateOfBirth` is "YYYY-MM-DD". */
@@ -151,6 +158,7 @@ export class CustomersService {
     @Inject(TENANT_SEQUENCE_REPOSITORY)
     private readonly sequences: TenantSequenceRepository,
     private readonly audit: TenantAuditService,
+    private readonly storage: StorageService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -423,6 +431,80 @@ export class CustomersService {
     return this.get(actor, id);
   }
 
+  /**
+   * Sets or replaces the current profile photo with a freshly uploaded file.
+   * The previous file is left untouched (immutable; future applicant
+   * snapshots may reference it). Storage checks run before the transaction.
+   */
+  async setProfilePhoto(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    fileId: string,
+    meta: RequestMeta,
+  ): Promise<Customer> {
+    await this.editable(actor, id);
+    await this.storage.attach(
+      actor.tenantId,
+      fileId,
+      StoredFilePurpose.CUSTOMER_PHOTO,
+      (verified) =>
+        this.tx.run(async () => {
+          const current = await this.lockEditable(actor, id);
+          await this.storage.markAvailable(actor.tenantId, verified);
+          await this.customers.setProfilePhoto(actor.tenantId, id, fileId);
+          const previousFileId = current.profilePhotoFileId;
+          await this.audited(actor, id, null, meta, {
+            action: previousFileId
+              ? TenantAuditAction.CUSTOMER_PROFILE_PHOTO_CHANGED
+              : TenantAuditAction.CUSTOMER_PROFILE_PHOTO_SET,
+            metadata: { fileId, previousFileId },
+          });
+        }),
+    );
+    return this.get(actor, id);
+  }
+
+  /** Clears the current photo; the file itself is kept. */
+  async removeProfilePhoto(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    meta: RequestMeta,
+  ): Promise<Customer> {
+    await this.tx.run(async () => {
+      const current = await this.lockEditable(actor, id);
+      if (!current.profilePhotoFileId) throw profilePhotoNotSet('CONFLICT');
+      await this.customers.setProfilePhoto(actor.tenantId, id, null);
+      await this.audited(actor, id, null, meta, {
+        action: TenantAuditAction.CUSTOMER_PROFILE_PHOTO_REMOVED,
+        metadata: { previousFileId: current.profilePhotoFileId },
+      });
+    });
+    return this.get(actor, id);
+  }
+
+  /** A short-lived signed URL to show the current photo (inline). */
+  async profilePhotoUrl(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<SignedUrl> {
+    const customer = await this.get(actor, id);
+    if (!customer.profilePhoto) throw profilePhotoNotSet('NOT_FOUND');
+    return this.storage.signedUrl(
+      actor.tenantId,
+      customer.profilePhoto.fileId,
+      'inline',
+    );
+  }
+
+  /** Early, lock-free check so storage is not touched for a bad customer. */
+  private async editable(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<void> {
+    const customer = await this.get(actor, id);
+    if (customer.status === CustomerStatus.INACTIVE) throw customerInactive();
+  }
+
   private async result(
     actor: AuthenticatedTenantUser,
     id: string,
@@ -441,7 +523,7 @@ export class CustomersService {
   private async lock(
     actor: AuthenticatedTenantUser,
     id: string,
-  ): Promise<Customer> {
+  ): Promise<LockedCustomer> {
     const customer = await this.customers.lockById(actor.tenantId, id);
     if (!customer) throw customerNotFound();
     return customer;
@@ -450,15 +532,9 @@ export class CustomersService {
   private async lockEditable(
     actor: AuthenticatedTenantUser,
     id: string,
-  ): Promise<Customer> {
+  ): Promise<LockedCustomer> {
     const customer = await this.lock(actor, id);
-    if (customer.status === CustomerStatus.INACTIVE) {
-      throw new AppError(
-        'CONFLICT',
-        'CUSTOMER_INACTIVE',
-        'Reactivate the customer before changing their details',
-      );
-    }
+    if (customer.status === CustomerStatus.INACTIVE) throw customerInactive();
     return customer;
   }
 
@@ -469,13 +545,13 @@ export class CustomersService {
     excludeId?: string,
   ): Promise<void> {
     const matches = (
-      await this.customers.findByIdentity(tenantId, {
+      await this.customers.findIdentityMatches(tenantId, {
         nicKey: identity.nicKey ?? undefined,
         passportNumber: identity.passportNumber ?? undefined,
         passportCountry: identity.passportCountry ?? undefined,
       })
     ).filter((m) => m.id !== excludeId);
-    const details = (m: CustomerSummary) => ({
+    const details = (m: IdentityMatch) => ({
       customerId: m.id,
       customerNumber: m.customerNumber,
     });
@@ -584,6 +660,22 @@ export class CustomersService {
       meta,
     });
   }
+}
+
+function customerInactive(): AppError {
+  return new AppError(
+    'CONFLICT',
+    'CUSTOMER_INACTIVE',
+    'Reactivate the customer before changing their details',
+  );
+}
+
+function profilePhotoNotSet(kind: 'CONFLICT' | 'NOT_FOUND'): AppError {
+  return new AppError(
+    kind,
+    'PROFILE_PHOTO_NOT_SET',
+    'The customer has no profile photo',
+  );
 }
 
 function customerNotFound(): AppError {

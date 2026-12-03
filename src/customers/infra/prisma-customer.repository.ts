@@ -13,11 +13,15 @@ import type {
   CustomerStatusChange,
   CustomerSummary,
   DrivingCondition,
+  IdentityMatch,
   IdentityQuery,
+  LockedCustomer,
   NewCustomer,
+  ProfilePhotoRef,
 } from '../interfaces/customer.repository.js';
 
 const PERSON = { select: { id: true, fullName: true } } as const;
+const PHOTO = { select: { id: true, availableAt: true } } as const;
 const BRANCH = { select: { id: true, name: true } } as const;
 
 const SUMMARY_SELECT = {
@@ -34,6 +38,7 @@ const SUMMARY_SELECT = {
   status: true,
   registeredBranch: BRANCH,
   drivingConditions: { select: { type: true }, orderBy: { type: 'asc' } },
+  profilePhoto: PHOTO,
   createdAt: true,
 } as const satisfies Prisma.CustomerSelect;
 
@@ -73,9 +78,59 @@ const CUSTOMER_SELECT = {
     select: { type: true, note: true },
     orderBy: { type: 'asc' },
   },
+  profilePhoto: PHOTO,
+} as const satisfies Prisma.CustomerSelect;
+
+/** Row-lock read: own columns plus one relation (see LockedCustomer). */
+const LOCK_SELECT = {
+  id: true,
+  tenantId: true,
+  registeredBranchId: true,
+  lastName: true,
+  otherNames: true,
+  nameWithInitials: true,
+  nicNumber: true,
+  nicKey: true,
+  passportNumber: true,
+  passportCountry: true,
+  dateOfBirth: true,
+  gender: true,
+  heightCm: true,
+  bloodGroup: true,
+  phone: true,
+  email: true,
+  addressLine1: true,
+  addressLine2: true,
+  city: true,
+  district: true,
+  postalCode: true,
+  nationality: true,
+  preferredLanguage: true,
+  status: true,
+  deactivationReason: true,
+  profilePhotoFileId: true,
+  drivingConditions: {
+    select: { type: true, note: true },
+    orderBy: { type: 'asc' },
+  },
 } as const satisfies Prisma.CustomerSelect;
 
 type SummaryRow = Prisma.CustomerGetPayload<{ select: typeof SUMMARY_SELECT }>;
+type CustomerRow = Prisma.CustomerGetPayload<{
+  select: typeof CUSTOMER_SELECT;
+}>;
+
+function toPhoto(
+  photo: { id: string; availableAt: Date | null } | null,
+): ProfilePhotoRef | null {
+  return photo?.availableAt
+    ? { fileId: photo.id, uploadedAt: photo.availableAt }
+    : null;
+}
+
+function toCustomer({ profilePhoto, ...row }: CustomerRow): Customer {
+  return { ...row, profilePhoto: toPhoto(profilePhoto) };
+}
 
 const NIC_INDEX = 'customers_tenantId_nicKey_key';
 const PASSPORT_INDEX = 'customers_tenantId_passportCountry_passportNumber_key';
@@ -88,8 +143,16 @@ function mapUniqueViolation(error: unknown): never {
   throw error;
 }
 
-function toSummary({ drivingConditions, ...row }: SummaryRow): CustomerSummary {
-  return { ...row, conditionTypes: drivingConditions.map((c) => c.type) };
+function toSummary({
+  drivingConditions,
+  profilePhoto,
+  ...row
+}: SummaryRow): CustomerSummary {
+  return {
+    ...row,
+    conditionTypes: drivingConditions.map((c) => c.type),
+    profilePhoto: toPhoto(profilePhoto),
+  };
 }
 
 function sortOrder(
@@ -152,19 +215,33 @@ export class PrismaCustomerRepository implements CustomerRepository {
     }
   }
 
-  findById(tenantId: string, id: string): Promise<Customer | null> {
-    return this.tx.client.customer.findFirst({
+  async findById(tenantId: string, id: string): Promise<Customer | null> {
+    const row = await this.tx.client.customer.findFirst({
       where: { tenantId, id },
       select: CUSTOMER_SELECT,
     });
+    return row ? toCustomer(row) : null;
   }
 
-  async lockById(tenantId: string, id: string): Promise<Customer | null> {
+  async setProfilePhoto(tenantId: string, id: string, fileId: string | null) {
+    await this.tx.client.customer.update({
+      where: { tenantId_id: { tenantId, id } },
+      data: { profilePhotoFileId: fileId },
+      select: { id: true },
+    });
+  }
+
+  async lockById(tenantId: string, id: string): Promise<LockedCustomer | null> {
     await this.tx.client.$queryRaw`
       SELECT id FROM customers
       WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
       FOR UPDATE`;
-    return this.findById(tenantId, id);
+    // Not findById: its several relations would be loaded as parallel
+    // queries on the transaction's single connection.
+    return this.tx.client.customer.findFirst({
+      where: { tenantId, id },
+      select: LOCK_SELECT,
+    });
   }
 
   async update(tenantId: string, id: string, change: CustomerChange) {
@@ -241,24 +318,35 @@ export class PrismaCustomerRepository implements CustomerRepository {
     tenantId: string,
     query: IdentityQuery,
   ): Promise<CustomerSummary[]> {
-    const or: Prisma.CustomerWhereInput[] = [];
-    if (query.nicKey) or.push({ nicKey: query.nicKey });
-    if (query.passportNumber) {
-      or.push({
-        passportNumber: query.passportNumber,
-        ...(query.passportCountry
-          ? { passportCountry: query.passportCountry }
-          : {}),
-      });
-    }
-    if (or.length === 0) return [];
+    const where = identityWhere(tenantId, query);
+    if (!where) return [];
     const rows = await this.tx.client.customer.findMany({
-      where: { tenantId, OR: or },
+      where,
       select: SUMMARY_SELECT,
       orderBy: [{ customerNumber: 'asc' }],
       take: 20,
     });
     return rows.map(toSummary);
+  }
+
+  async findIdentityMatches(
+    tenantId: string,
+    query: IdentityQuery,
+  ): Promise<IdentityMatch[]> {
+    const where = identityWhere(tenantId, query);
+    if (!where) return [];
+    return this.tx.client.customer.findMany({
+      where,
+      select: {
+        id: true,
+        customerNumber: true,
+        nicNumber: true,
+        passportNumber: true,
+        passportCountry: true,
+      },
+      orderBy: [{ customerNumber: 'asc' }],
+      take: 20,
+    });
   }
 
   async list(
@@ -288,4 +376,22 @@ export class PrismaCustomerRepository implements CustomerRepository {
     ]);
     return { items: rows.map(toSummary), total };
   }
+}
+
+/** Exact NIC-key or passport matches within the tenant; null = no query. */
+function identityWhere(
+  tenantId: string,
+  query: IdentityQuery,
+): Prisma.CustomerWhereInput | null {
+  const or: Prisma.CustomerWhereInput[] = [];
+  if (query.nicKey) or.push({ nicKey: query.nicKey });
+  if (query.passportNumber) {
+    or.push({
+      passportNumber: query.passportNumber,
+      ...(query.passportCountry
+        ? { passportCountry: query.passportCountry }
+        : {}),
+    });
+  }
+  return or.length === 0 ? null : { tenantId, OR: or };
 }

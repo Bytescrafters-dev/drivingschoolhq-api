@@ -1,5 +1,12 @@
 export type AppErrorKind =
-  'BAD_REQUEST' | 'UNAUTHORIZED' | 'FORBIDDEN' | 'NOT_FOUND' | 'CONFLICT';
+  | 'BAD_REQUEST'
+  | 'UNAUTHORIZED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  | 'TOO_MANY_REQUESTS'
+  /** A dependency (e.g. object storage) failed; the client may retry. */
+  | 'UNAVAILABLE';
 
 /**
  * Application/domain error with a machine-readable code. Thrown from services,

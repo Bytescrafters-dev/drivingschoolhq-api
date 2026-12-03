@@ -1,4 +1,6 @@
 import { META, expectAppError } from '../../test/support/fakes.js';
+import { JPEG_BYTES } from '../../test/support/storage-fakes.js';
+import { stagingKey } from '../storage/storage.service.js';
 import {
   customersSetup,
   staffActor,
@@ -391,6 +393,106 @@ describe('CustomersService', () => {
           })
         ).total,
       ).toBe(1);
+    });
+  });
+
+  describe('profile photo', () => {
+    async function uploaded(ctx: ReturnType<typeof customersSetup>) {
+      const { fileId } = await ctx.storage.createUpload(ctx.actor, {
+        purpose: 'CUSTOMER_PHOTO',
+        contentType: 'image/jpeg',
+        sizeBytes: JPEG_BYTES.length,
+        fileName: 'nimal.jpg',
+      });
+      ctx.objects.put(
+        stagingKey(ctx.actor.tenantId, fileId),
+        JPEG_BYTES,
+        'image/jpeg',
+      );
+      return fileId;
+    }
+
+    it('sets, replaces (keeping the old file) and removes the photo', async () => {
+      const ctx = customersSetup();
+      const { service, actor, branch, audit, files } = ctx;
+      const { customer } = await service.create(actor, branch, input(), META);
+      expect(customer.profilePhoto).toBeNull();
+
+      const first = await uploaded(ctx);
+      const withPhoto = await service.setProfilePhoto(
+        actor,
+        customer.id,
+        first,
+        META,
+      );
+      expect(withPhoto.profilePhoto?.fileId).toBe(first);
+
+      const second = await uploaded(ctx);
+      await service.setProfilePhoto(actor, customer.id, second, META);
+      // The replaced file is still there, unchanged.
+      expect(files.rows.find((f) => f.id === first)?.status).toBe('AVAILABLE');
+
+      const url = await service.profilePhotoUrl(actor, customer.id);
+      expect(url.url).toContain(second);
+
+      const removed = await service.removeProfilePhoto(
+        actor,
+        customer.id,
+        META,
+      );
+      expect(removed.profilePhoto).toBeNull();
+      expect(files.rows).toHaveLength(2);
+      expect(audit.entries.slice(-3)).toMatchObject([
+        {
+          action: 'CUSTOMER_PROFILE_PHOTO_SET',
+          metadata: { fileId: first, previousFileId: null },
+        },
+        {
+          action: 'CUSTOMER_PROFILE_PHOTO_CHANGED',
+          metadata: { fileId: second, previousFileId: first },
+        },
+        {
+          action: 'CUSTOMER_PROFILE_PHOTO_REMOVED',
+          metadata: { previousFileId: second },
+        },
+      ]);
+      await expectAppError(
+        service.profilePhotoUrl(actor, customer.id),
+        'PROFILE_PHOTO_NOT_SET',
+      );
+      await expectAppError(
+        service.removeProfilePhoto(actor, customer.id, META),
+        'PROFILE_PHOTO_NOT_SET',
+      );
+    });
+
+    it('refuses an upload used twice, or an inactive customer', async () => {
+      const ctx = customersSetup();
+      const { service, actor, branch } = ctx;
+      const { customer: a } = await service.create(
+        actor,
+        branch,
+        input(),
+        META,
+      );
+      const { customer: b } = await service.create(
+        actor,
+        branch,
+        input({ nicNumber: '199512345678' }),
+        META,
+      );
+      const fileId = await uploaded(ctx);
+      await service.setProfilePhoto(actor, a.id, fileId, META);
+      await expectAppError(
+        service.setProfilePhoto(actor, b.id, fileId, META),
+        'FILE_ALREADY_USED',
+      );
+
+      await service.deactivate(actor, b.id, 'Left', META);
+      await expectAppError(
+        service.setProfilePhoto(actor, b.id, await uploaded(ctx), META),
+        'CUSTOMER_INACTIVE',
+      );
     });
   });
 });

@@ -20,20 +20,40 @@ export interface Env {
    * proxy addresses/subnets. Rate limiting and audit IPs depend on it.
    */
   TRUST_PROXY: TrustProxy;
+  /** Private bucket holding tenant files (customer photos, …). */
+  S3_BUCKET: string;
+  S3_REGION: string;
+  /** S3-compatible endpoint (e.g. MinIO locally); unset for AWS. */
+  S3_ENDPOINT: string | undefined;
+  /** Path-style URLs (http://host/bucket/key), needed by MinIO. */
+  S3_FORCE_PATH_STYLE: boolean;
+  /** How long a presigned upload stays valid. */
+  STORAGE_UPLOAD_URL_TTL_SECONDS: number;
+  /** How long a signed download/view URL stays valid. */
+  STORAGE_DOWNLOAD_URL_TTL_SECONDS: number;
 }
 
 export type TrustProxy = false | number | string[];
 
 const MIN_JWT_SECRET_LENGTH = 32;
 
-function positiveInt(raw: unknown, name: string, fallback: number): number {
+function positiveInt(
+  raw: unknown,
+  name: string,
+  fallback: number,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
   if (raw === undefined || raw === '') return fallback;
   const value = Number(raw);
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`${name} must be a positive integer`);
   }
+  if (value > max) throw new Error(`${name} must be at most ${max}`);
   return value;
 }
+
+/** Signed URLs to personal data stay short-lived. */
+const MAX_SIGNED_URL_TTL_SECONDS = 3600;
 
 function bool(raw: unknown, name: string, fallback: boolean): boolean {
   if (raw === undefined || raw === '') return fallback;
@@ -121,6 +141,26 @@ function trustProxy(raw: unknown, name: string): TrustProxy {
   return entries.length > 0 ? [...new Set(entries)] : false;
 }
 
+function required(raw: unknown, name: string): string {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new Error(`${name} is required`);
+  }
+  return raw.trim();
+}
+
+function optionalUrl(raw: unknown, name: string): string | undefined {
+  if (raw === undefined || raw === '') return undefined;
+  if (typeof raw !== 'string') throw new Error(`${name} must be a string`);
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:')
+      throw new Error();
+  } catch {
+    throw new Error(`${name} must be an http(s) URL`);
+  }
+  return raw;
+}
+
 /** Validates process environment at boot; used by ConfigModule.forRoot. */
 export function validateEnv(raw: Record<string, unknown>): Env {
   const databaseUrl = raw.DATABASE_URL;
@@ -181,5 +221,25 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     JOBS_ENABLED: bool(raw.JOBS_ENABLED, 'JOBS_ENABLED', true),
     CORS_ORIGINS: origins(raw.CORS_ORIGINS, 'CORS_ORIGINS'),
     TRUST_PROXY: trustProxy(raw.TRUST_PROXY, 'TRUST_PROXY'),
+    S3_BUCKET: required(raw.S3_BUCKET, 'S3_BUCKET'),
+    S3_REGION: required(raw.S3_REGION, 'S3_REGION'),
+    S3_ENDPOINT: optionalUrl(raw.S3_ENDPOINT, 'S3_ENDPOINT'),
+    S3_FORCE_PATH_STYLE: bool(
+      raw.S3_FORCE_PATH_STYLE,
+      'S3_FORCE_PATH_STYLE',
+      false,
+    ),
+    STORAGE_UPLOAD_URL_TTL_SECONDS: positiveInt(
+      raw.STORAGE_UPLOAD_URL_TTL_SECONDS,
+      'STORAGE_UPLOAD_URL_TTL_SECONDS',
+      600,
+      MAX_SIGNED_URL_TTL_SECONDS,
+    ),
+    STORAGE_DOWNLOAD_URL_TTL_SECONDS: positiveInt(
+      raw.STORAGE_DOWNLOAD_URL_TTL_SECONDS,
+      'STORAGE_DOWNLOAD_URL_TTL_SECONDS',
+      300,
+      MAX_SIGNED_URL_TTL_SECONDS,
+    ),
   };
 }

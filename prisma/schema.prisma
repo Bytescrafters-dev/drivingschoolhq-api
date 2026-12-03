@@ -321,6 +321,7 @@ model Tenant {
   customers                 Customer[]
   customerDrivingConditions CustomerDrivingCondition[]
   sequences                 TenantSequence[]
+  storedFiles               StoredFile[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -514,6 +515,7 @@ model TenantUser {
   createdCustomers           Customer[]                 @relation("CustomerCreatedBy")
   deactivatedCustomers       Customer[]                 @relation("CustomerDeactivatedBy")
   createdDrivingConditions   CustomerDrivingCondition[] @relation("DrivingConditionCreatedBy")
+  uploadedFiles              StoredFile[]               @relation("StoredFileUploadedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1263,6 +1265,11 @@ model Customer {
   nationality       String             @default("LK") @db.Char(2)
   preferredLanguage PreferredLanguage?
 
+  /// Current profile photo (immutable file). Replacing it never touches the
+  /// old file, which future applicant snapshots may still reference.
+  profilePhotoFileId String?     @db.Uuid
+  profilePhoto       StoredFile? @relation("CustomerProfilePhoto", fields: [tenantId, profilePhotoFileId], references: [tenantId, id], onDelete: Restrict)
+
   status                    CustomerStatus @default(ACTIVE)
   deactivatedAt             DateTime?
   deactivatedByTenantUserId String?        @db.Uuid
@@ -1289,6 +1296,7 @@ model Customer {
   @@index([tenantId, passportNumber])
   @@index([tenantId, createdByTenantUserId])
   @@index([tenantId, deactivatedByTenantUserId])
+  @@index([tenantId, profilePhotoFileId])
   @@map("customers")
 }
 
@@ -1311,4 +1319,53 @@ model CustomerDrivingCondition {
   @@unique([tenantId, customerId, type])
   @@index([tenantId, createdByTenantUserId])
   @@map("customer_driving_conditions")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — file storage
+// =============================================================================
+
+/// What a stored file is for; decides the allowed types, size and who may
+/// upload it. Application scans will be added with licence applications.
+enum StoredFilePurpose {
+  CUSTOMER_PHOTO
+}
+
+/// PENDING: upload intent created, object not yet verified/attached.
+/// AVAILABLE: verified and attached to exactly one reference; immutable.
+enum StoredFileStatus {
+  PENDING
+  AVAILABLE
+}
+
+/// A tenant file kept in private object storage (S3). Clients upload to a
+/// staging key (uploads/{tenantId}/{id}) only; on attach the API copies the
+/// object server-side to a fresh storageKey that no client can write, checks
+/// that copy, and only then marks the file AVAILABLE — so the verified bytes
+/// are the stored bytes and never change. References use composite
+/// (tenantId, id) FKs with onDelete Restrict, so a referenced file row can
+/// never be deleted.
+model StoredFile {
+  id                     String            @id @default(uuid()) @db.Uuid
+  tenantId               String            @db.Uuid
+  tenant                 Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purpose                StoredFilePurpose
+  /// tenants/{tenantId}/files/{id}/{copyId}; set exactly when AVAILABLE.
+  storageKey             String?           @unique
+  contentType            String
+  sizeBytes              Int
+  /// Sanitised; used only for Content-Disposition.
+  originalFileName       String
+  status                 StoredFileStatus  @default(PENDING)
+  uploadedByTenantUserId String            @db.Uuid
+  uploadedBy             TenantUser        @relation("StoredFileUploadedBy", fields: [tenantId, uploadedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt              DateTime          @default(now())
+  availableAt            DateTime?
+
+  customerPhotos Customer[] @relation("CustomerProfilePhoto")
+
+  @@unique([tenantId, id])
+  @@index([status, createdAt])
+  @@index([tenantId, uploadedByTenantUserId])
+  @@map("stored_files")
 }

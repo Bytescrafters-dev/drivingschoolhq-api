@@ -14,12 +14,18 @@ import type {
   CustomerSummary,
   DrivingCondition,
   IdentityQuery,
+  LockedCustomer,
   NewCustomer,
 } from '../../src/customers/interfaces/customer.repository.js';
 import type { AuthenticatedTenantUser } from '../../src/tenant/auth/interfaces/authenticated-tenant-user.js';
 import { TenantAuditService } from '../../src/tenant/audit/tenant-audit.service.js';
 import type { TenantSequenceRepository } from '../../src/tenant/sequences/interfaces/tenant-sequence.repository.js';
+import { StorageService } from '../../src/storage/storage.service.js';
 import { FixedClock, passthroughTx } from './fakes.js';
+import {
+  InMemoryObjectStorage,
+  InMemoryStoredFileRepository,
+} from './storage-fakes.js';
 import { FakeTenantAuditRepository } from './tenant-auth-fakes.js';
 
 export class InMemoryTenantSequenceRepository implements TenantSequenceRepository {
@@ -73,6 +79,7 @@ export class InMemoryCustomerRepository implements CustomerRepository {
       createdAt: now,
       updatedAt: now,
       drivingConditions: [...drivingConditions],
+      profilePhoto: null,
     };
     this.assertUnique(customer);
     this.rows.push(customer);
@@ -84,8 +91,25 @@ export class InMemoryCustomerRepository implements CustomerRepository {
     return row ? structuredClone(row) : null;
   }
 
-  lockById(tenantId: string, id: string) {
-    return this.findById(tenantId, id);
+  async lockById(tenantId: string, id: string): Promise<LockedCustomer | null> {
+    const row = await this.findById(tenantId, id);
+    if (!row) return null;
+    const {
+      registeredBranch,
+      profilePhoto,
+      customerNumber: _number,
+      deactivatedAt: _deactivatedAt,
+      deactivatedBy: _deactivatedBy,
+      createdBy: _createdBy,
+      createdAt: _createdAt,
+      updatedAt: _updatedAt,
+      ...rest
+    } = row;
+    return {
+      ...rest,
+      registeredBranchId: registeredBranch.id,
+      profilePhotoFileId: profilePhoto?.fileId ?? null,
+    };
   }
 
   async update(tenantId: string, id: string, change: CustomerChange) {
@@ -113,6 +137,11 @@ export class InMemoryCustomerRepository implements CustomerRepository {
     }
   }
 
+  async setProfilePhoto(tenantId: string, id: string, fileId: string | null) {
+    const row = this.rows.find((r) => r.tenantId === tenantId && r.id === id)!;
+    row.profilePhoto = fileId ? { fileId, uploadedAt: new Date() } : null;
+  }
+
   async replaceConditions(
     tenantId: string,
     customerId: string,
@@ -122,6 +151,18 @@ export class InMemoryCustomerRepository implements CustomerRepository {
       (r) => r.tenantId === tenantId && r.id === customerId,
     )!;
     row.drivingConditions = [...conditions];
+  }
+
+  async findIdentityMatches(tenantId: string, query: IdentityQuery) {
+    return (await this.findByIdentity(tenantId, query)).map(
+      ({ id, customerNumber, nicNumber, passportNumber, passportCountry }) => ({
+        id,
+        customerNumber,
+        nicNumber,
+        passportNumber,
+        passportCountry,
+      }),
+    );
   }
 
   async findByIdentity(tenantId: string, query: IdentityQuery) {
@@ -175,6 +216,7 @@ function toSummary(row: Customer): CustomerSummary {
     status: row.status,
     registeredBranch: row.registeredBranch,
     conditionTypes: row.drivingConditions.map((c) => c.type),
+    profilePhoto: row.profilePhoto,
     createdAt: row.createdAt,
   };
 }
@@ -198,14 +240,29 @@ export function customersSetup() {
   const sequences = new InMemoryTenantSequenceRepository();
   const audit = new FakeTenantAuditRepository();
   const clock = new FixedClock();
+  const objects = new InMemoryObjectStorage();
+  const files = new InMemoryStoredFileRepository();
+  const storage = new StorageService(files, objects, clock);
   const service = new CustomersService(
     customers,
     sequences,
     new TenantAuditService(audit),
+    storage,
     passthroughTx,
     clock,
   );
   const actor = staffActor();
   const branch = { id: randomUUID(), tenantId: actor.tenantId, name: 'Main' };
-  return { service, customers, sequences, audit, clock, actor, branch };
+  return {
+    service,
+    customers,
+    sequences,
+    audit,
+    clock,
+    actor,
+    branch,
+    storage,
+    objects,
+    files,
+  };
 }

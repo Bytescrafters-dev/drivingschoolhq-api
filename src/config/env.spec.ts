@@ -4,6 +4,8 @@ const BASE = {
   DATABASE_URL: 'postgresql://localhost/db',
   PLATFORM_JWT_SECRET: 'p'.repeat(32),
   TENANT_JWT_SECRET: 't'.repeat(32),
+  S3_BUCKET: 'bucket',
+  S3_REGION: 'ap-south-1',
 };
 
 describe('validateEnv CORS_ORIGINS', () => {
@@ -70,5 +72,46 @@ describe('validateEnv TRUST_PROXY', () => {
     expect(() => validateEnv({ ...BASE, TRUST_PROXY: value })).toThrow(
       /TRUST_PROXY/,
     );
+  });
+});
+
+describe('validateEnv storage', () => {
+  it('requires the bucket and region and applies defaults', () => {
+    expect(validateEnv(BASE)).toMatchObject({
+      S3_BUCKET: 'bucket',
+      S3_REGION: 'ap-south-1',
+      S3_ENDPOINT: undefined,
+      S3_FORCE_PATH_STYLE: false,
+      STORAGE_UPLOAD_URL_TTL_SECONDS: 600,
+      STORAGE_DOWNLOAD_URL_TTL_SECONDS: 300,
+    });
+    expect(() => validateEnv({ ...BASE, S3_BUCKET: '' })).toThrow(
+      'S3_BUCKET is required',
+    );
+    expect(() => validateEnv({ ...BASE, S3_REGION: undefined })).toThrow(
+      'S3_REGION is required',
+    );
+  });
+
+  it('accepts an S3-compatible endpoint', () => {
+    expect(
+      validateEnv({
+        ...BASE,
+        S3_ENDPOINT: 'http://localhost:9000',
+        S3_FORCE_PATH_STYLE: 'true',
+      }),
+    ).toMatchObject({
+      S3_ENDPOINT: 'http://localhost:9000',
+      S3_FORCE_PATH_STYLE: true,
+    });
+    expect(() =>
+      validateEnv({ ...BASE, S3_ENDPOINT: 'localhost:9000' }),
+    ).toThrow('S3_ENDPOINT must be an http(s) URL');
+  });
+
+  it('keeps signed URLs short-lived', () => {
+    expect(() =>
+      validateEnv({ ...BASE, STORAGE_DOWNLOAD_URL_TTL_SECONDS: '86400' }),
+    ).toThrow('STORAGE_DOWNLOAD_URL_TTL_SECONDS must be at most 3600');
   });
 });

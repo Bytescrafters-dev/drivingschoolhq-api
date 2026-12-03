@@ -27,6 +27,20 @@ services:
         condition: service_healthy
     restart: 'no'
 
+  # Local S3-compatible storage (SeaweedFS) for tenant files (customer
+  # photos, …). Endpoint http://localhost:8333, credentials in
+  # docker/seaweedfs/s3.json (local only). Buckets are created by the app's
+  # tests / `npm run storage:init`.
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    restart: unless-stopped
+    command: server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - '${S3_PORT:-8333}:8333'
+    volumes:
+      - s3data:/data
+      - ./docker/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+
   # api:
   #   build:
   #     context: .
@@ -48,3 +62,4 @@ services:
 
 volumes:
   pgdata:
+  s3data:

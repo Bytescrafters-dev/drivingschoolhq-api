@@ -347,3 +347,9 @@ export class ListCustomersQuery {
   @Max(100)
   pageSize: number = 20;
 }
+
+export class SetProfilePhotoDto {
+  /** A CUSTOMER_PHOTO upload from POST /tenant/files/uploads. */
+  @IsUUID()
+  fileId!: string;
+}
