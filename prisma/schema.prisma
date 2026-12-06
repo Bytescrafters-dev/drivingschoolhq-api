@@ -62,6 +62,10 @@ model PlatformAdminUser {
   createdTenantUsers     TenantUser[]
   createdBranches        Branch[]
 
+  createdRegulatoryVersions   LicenceApplicationTypeVersion[] @relation("RegulatoryVersionCreatedBy")
+  publishedRegulatoryVersions LicenceApplicationTypeVersion[] @relation("RegulatoryVersionPublishedBy")
+  retiredRegulatoryVersions   LicenceApplicationTypeVersion[] @relation("RegulatoryVersionRetiredBy")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -431,6 +435,236 @@ model TenantAccess {
 }
 
 // =============================================================================
+// PLATFORM DOMAIN — regulatory configuration (global, managed by platform
+// admins, read by schools; never tenant-owned)
+// =============================================================================
+
+enum LicenceApplicationTypeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// DRAFT is editable; PUBLISHED and RETIRED content is immutable (guarded by
+/// the service and by database triggers).
+enum RegulatoryVersionStatus {
+  DRAFT
+  PUBLISHED
+  RETIRED
+}
+
+/// Executable stages the software supports. Admins configure applicability;
+/// they cannot invent new stages.
+enum ApplicationStageType {
+  MEDICAL_ASSESSMENT
+  THEORY_TRAINING
+  WRITTEN_TEST
+  LEARNER_PERMIT
+  PRACTICAL_TRAINING
+  PRACTICAL_TEST
+  LICENCE_ISSUANCE
+}
+
+enum StageApplicability {
+  REQUIRED
+  OPTIONAL
+  EXEMPT
+  CONDITIONAL
+}
+
+/// Advisory rule types with typed, server-validated parameters. Never
+/// expressions or code.
+enum EligibilityRuleType {
+  INFORMATIONAL
+  MINIMUM_AGE
+  MINIMUM_HEIGHT
+  EXISTING_LICENCE_REQUIRED
+  EXISTING_VEHICLE_CLASS_REQUIRED
+  MINIMUM_LICENCE_HOLDING_PERIOD
+  MINIMUM_PERMIT_HOLDING_PERIOD
+  MAXIMUM_PERMIT_VALIDITY
+  MAXIMUM_MEDICAL_CERTIFICATE_AGE
+}
+
+enum EligibilityEvaluationPoint {
+  REGISTRATION
+  DMT_APPLICATION
+  MEDICAL_ASSESSMENT
+  WRITTEN_TEST
+  LEARNER_PERMIT
+  PRACTICAL_TEST
+}
+
+/// A driving-school application category (e.g. FIRST_LIGHT_LICENCE). The code
+/// is immutable and never reused; types are deactivated, never deleted.
+model LicenceApplicationType {
+  id          String                       @id @default(uuid()) @db.Uuid
+  code        String                       @unique
+  name        String
+  description String?
+  status      LicenceApplicationTypeStatus @default(ACTIVE)
+  sortOrder   Int                          @default(0)
+
+  versions LicenceApplicationTypeVersion[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, sortOrder])
+  @@map("licence_application_types")
+}
+
+/// A kind of document schools collect (identity, birth certificate, …).
+model DocumentType {
+  id          String  @id @default(uuid()) @db.Uuid
+  code        String  @unique
+  name        String
+  description String?
+  isActive    Boolean @default(true)
+  sortOrder   Int     @default(0)
+
+  requirements ApplicationTypeDocumentRequirement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("document_types")
+}
+
+/// One immutable-once-published configuration of an application type.
+/// Partial unique indexes (SQL): at most one DRAFT per type; one effective
+/// date per type among versions that ever took effect.
+model LicenceApplicationTypeVersion {
+  id                String                  @id @default(uuid()) @db.Uuid
+  applicationTypeId String                  @db.Uuid
+  applicationType   LicenceApplicationType  @relation(fields: [applicationTypeId], references: [id], onDelete: Restrict)
+  versionNumber     Int
+  status            RegulatoryVersionStatus @default(DRAFT)
+
+  /// Guidance shown to schools when they open an application of this version.
+  instructions            String?
+  /// Whether schools record the applicant's existing licence and classes.
+  collectsExistingLicence Boolean @default(false)
+  changeSummary           String?
+  regulatorySource        String?
+  /// Platform-internal research notes (never shown to schools).
+  verificationNotes       String?
+
+  basedOnVersionId String?                         @db.Uuid
+  basedOn          LicenceApplicationTypeVersion?  @relation("RegulatoryVersionBasedOn", fields: [basedOnVersionId], references: [id], onDelete: SetNull)
+  derivedVersions  LicenceApplicationTypeVersion[] @relation("RegulatoryVersionBasedOn")
+
+  /// Set at publication: the version applies to new applications from here.
+  effectiveFrom DateTime?
+  publishedAt   DateTime?
+  publishedById String?            @db.Uuid
+  publishedBy   PlatformAdminUser? @relation("RegulatoryVersionPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  retiredAt     DateTime?
+  retiredById   String?            @db.Uuid
+  retiredBy     PlatformAdminUser? @relation("RegulatoryVersionRetiredBy", fields: [retiredById], references: [id], onDelete: Restrict)
+  /// Null for versions created by the seed migration.
+  createdById   String?            @db.Uuid
+  createdBy     PlatformAdminUser? @relation("RegulatoryVersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  vehicleClasses       ApplicationTypeVehicleClass[]
+  documentRequirements ApplicationTypeDocumentRequirement[]
+  stageRequirements    ApplicationTypeStageRequirement[]
+  eligibilityRules     ApplicationTypeEligibilityRule[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([applicationTypeId, versionNumber])
+  @@index([applicationTypeId, status])
+  @@index([basedOnVersionId])
+  @@index([publishedById])
+  @@index([retiredById])
+  @@index([createdById])
+  @@map("licence_application_type_versions")
+}
+
+/// Vehicle classes a version allows schools to request.
+model ApplicationTypeVehicleClass {
+  versionId      String                        @db.Uuid
+  version        LicenceApplicationTypeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  vehicleClassId String                        @db.Uuid
+  vehicleClass   VehicleClass                  @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+
+  @@id([versionId, vehicleClassId])
+  @@index([vehicleClassId])
+  @@map("application_type_vehicle_classes")
+}
+
+/// A document checklist item of a version.
+model ApplicationTypeDocumentRequirement {
+  id             String                        @id @default(uuid()) @db.Uuid
+  versionId      String                        @db.Uuid
+  version        LicenceApplicationTypeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  documentTypeId String                        @db.Uuid
+  documentType   DocumentType                  @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
+  isRequired     Boolean
+  label          String
+  instructions   String?
+  sortOrder      Int
+
+  @@unique([versionId, documentTypeId])
+  @@index([documentTypeId])
+  @@map("application_type_document_requirements")
+}
+
+/// Applicability of one supported stage in a version. Scope (application or
+/// vehicle class) is fixed per stage type by the software.
+model ApplicationTypeStageRequirement {
+  id            String                        @id @default(uuid()) @db.Uuid
+  versionId     String                        @db.Uuid
+  version       LicenceApplicationTypeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  stageType     ApplicationStageType
+  applicability StageApplicability
+  instructions  String?
+  sortOrder     Int
+
+  @@unique([versionId, stageType])
+  @@map("application_type_stage_requirements")
+}
+
+/// An advisory eligibility guideline of a version.
+model ApplicationTypeEligibilityRule {
+  id                      String                        @id @default(uuid()) @db.Uuid
+  versionId               String                        @db.Uuid
+  version                 LicenceApplicationTypeVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  /// Stable within the version (e.g. AGE_PRACTICAL_TEST).
+  code                    String
+  title                   String
+  description             String?
+  ruleType                EligibilityRuleType
+  /// Typed per rule type and validated by the server; never executed.
+  parameters              Json
+  evaluationPoint         EligibilityEvaluationPoint
+  requiresAcknowledgement Boolean
+  sortOrder               Int
+  regulatoryReference     String?
+  /// Platform-internal research note (never shown to schools).
+  verificationNote        String?
+
+  /// Empty = the rule applies to every requested class.
+  vehicleClasses ApplicationTypeEligibilityRuleVehicleClass[]
+
+  @@unique([versionId, code])
+  @@map("application_type_eligibility_rules")
+}
+
+/// Vehicle classes a class-scoped rule applies to.
+model ApplicationTypeEligibilityRuleVehicleClass {
+  ruleId         String                         @db.Uuid
+  rule           ApplicationTypeEligibilityRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  vehicleClassId String                         @db.Uuid
+  vehicleClass   VehicleClass                   @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+
+  @@id([ruleId, vehicleClassId])
+  @@index([vehicleClassId])
+  @@map("application_type_eligibility_rule_vehicle_classes")
+}
+
+// =============================================================================
 // DRIVING-SCHOOL DOMAIN — tenant users
 // =============================================================================
 
@@ -559,6 +793,8 @@ model VehicleClass {
   branchOfferings          BranchVehicleClass[]
   instructorQualifications InstructorVehicleClass[]
   vehicles                 Vehicle[]
+  applicationTypeVersions  ApplicationTypeVehicleClass[]
+  eligibilityRuleScopes    ApplicationTypeEligibilityRuleVehicleClass[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

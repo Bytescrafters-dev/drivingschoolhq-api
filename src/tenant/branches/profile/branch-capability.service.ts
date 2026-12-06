@@ -65,6 +65,22 @@ export class BranchCapabilityService {
       ]),
     );
   }
+
+  /**
+   * The same rule for many classes in one branch (e.g. which classes an
+   * application form can offer): null means the branch can serve the class.
+   */
+  async blockersForClasses(
+    tenantId: string,
+    branchId: string,
+    vehicleClassIds: string[],
+  ): Promise<Map<string, ServingBlocker | null>> {
+    const state =
+      (await this.profiles.states(tenantId, [branchId])).get(branchId) ?? null;
+    return new Map(
+      vehicleClassIds.map((id) => [id, servingBlocker(state, id)]),
+    );
+  }
 }
 
 /** Why a branch can't serve a class. */

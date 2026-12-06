@@ -7,6 +7,7 @@ import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { ClockModule } from './common/clock/clock.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { LicenceApplicationsModule } from './licence-applications/licence-applications.module.js';
 import { AppErrorFilter } from './common/errors/app-error.filter.js';
 import { createValidationPipe } from './common/validation/validation-pipe.js';
 import { type Env, validateEnv } from './config/env.js';
@@ -36,6 +37,7 @@ import { TenantModule } from './tenant/tenant.module.js';
     PlatformModule,
     TenantModule,
     CustomersModule,
+    LicenceApplicationsModule,
   ],
   controllers: [AppController],
   providers: [

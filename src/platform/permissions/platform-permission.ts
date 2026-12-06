@@ -14,6 +14,12 @@ export const PlatformPermission = {
   INVOICES_MANAGE: 'INVOICES_MANAGE',
   PAYMENTS_RECORD: 'PAYMENTS_RECORD',
   PAYMENTS_REVERSE: 'PAYMENTS_REVERSE',
+  /** View licence application types, document types and their versions. */
+  REGULATORY_CONFIG_READ: 'REGULATORY_CONFIG_READ',
+  /** Edit the catalogues and draft versions. */
+  REGULATORY_CONFIG_MANAGE: 'REGULATORY_CONFIG_MANAGE',
+  /** Publish and retire versions (they change what schools may do). */
+  REGULATORY_CONFIG_PUBLISH: 'REGULATORY_CONFIG_PUBLISH',
 } as const;
 
 export type PlatformPermission =

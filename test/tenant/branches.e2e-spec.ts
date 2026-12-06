@@ -189,6 +189,9 @@ describe('Tenant branches (e2e)', () => {
         'CUSTOMERS_VIEW',
         'CUSTOMERS_MANAGE',
         'CUSTOMERS_ADMIN',
+        'APPLICATIONS_VIEW',
+        'APPLICATIONS_MANAGE',
+        'APPLICATIONS_ADMIN',
       ],
     });
     expect(me.body.branches).toEqual([
@@ -342,6 +345,8 @@ describe('Tenant branches (e2e)', () => {
       'VEHICLES_OPERATE',
       'CUSTOMERS_VIEW',
       'CUSTOMERS_MANAGE',
+      'APPLICATIONS_VIEW',
+      'APPLICATIONS_MANAGE',
     ]);
     const mine = await http()
       .get('/tenant/branches')

@@ -451,6 +451,9 @@ describe('TenantAuthService', () => {
         'CUSTOMERS_VIEW',
         'CUSTOMERS_MANAGE',
         'CUSTOMERS_ADMIN',
+        'APPLICATIONS_VIEW',
+        'APPLICATIONS_MANAGE',
+        'APPLICATIONS_ADMIN',
       ]);
       expect(
         (await service.me(actorOf(clerk, crypto.randomUUID()))).permissions,
@@ -460,6 +463,8 @@ describe('TenantAuthService', () => {
         'VEHICLES_OPERATE',
         'CUSTOMERS_VIEW',
         'CUSTOMERS_MANAGE',
+        'APPLICATIONS_VIEW',
+        'APPLICATIONS_MANAGE',
       ]);
     });
   });

@@ -3,6 +3,7 @@ import { PlatformAdminAuthModule } from './admin-auth/platform-admin-auth.module
 import { PlatformAdminUsersModule } from './admin-users/platform-admin-users.module.js';
 import { PlatformAuditModule } from './audit/platform-audit.module.js';
 import { PlansModule } from './plans/plans.module.js';
+import { RegulatoryModule } from './regulatory/regulatory.module.js';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 import { TenantsModule } from './tenants/tenants.module.js';
 
@@ -12,6 +13,7 @@ import { TenantsModule } from './tenants/tenants.module.js';
     PlatformAdminUsersModule,
     PlatformAuditModule,
     PlansModule,
+    RegulatoryModule,
     SubscriptionsModule,
     TenantsModule,
   ],

@@ -21,6 +21,12 @@ export const TenantPermission = {
   CUSTOMERS_MANAGE: 'CUSTOMERS_MANAGE',
   /** Deactivate and reactivate customers. */
   CUSTOMERS_ADMIN: 'CUSTOMERS_ADMIN',
+  /** See licence applications and the configuration they use (every role). */
+  APPLICATIONS_VIEW: 'APPLICATIONS_VIEW',
+  /** Day-to-day application work: drafts, documents, reviews, activation. */
+  APPLICATIONS_MANAGE: 'APPLICATIONS_MANAGE',
+  /** Close applications: cancel, abandon (and later reject/finalize). */
+  APPLICATIONS_ADMIN: 'APPLICATIONS_ADMIN',
 } as const;
 
 export type TenantPermission =

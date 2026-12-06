@@ -60,6 +60,32 @@ describe('platform role permissions', () => {
     expect(granted).not.toContain(P.INVOICES_READ);
   });
 
+  it('lets OPERATIONS_ADMIN edit regulatory drafts, only SUPER_ADMIN publish them', () => {
+    expect(
+      roleHasPermissions(PlatformRole.OPERATIONS_ADMIN, [
+        P.REGULATORY_CONFIG_READ,
+        P.REGULATORY_CONFIG_MANAGE,
+      ]),
+    ).toBe(true);
+    for (const role of [
+      PlatformRole.OPERATIONS_ADMIN,
+      PlatformRole.BILLING_ADMIN,
+      PlatformRole.SUPPORT,
+    ]) {
+      expect(roleHasPermissions(role, [P.REGULATORY_CONFIG_PUBLISH])).toBe(
+        false,
+      );
+    }
+    expect(
+      roleHasPermissions(PlatformRole.SUPPORT, [P.REGULATORY_CONFIG_READ]),
+    ).toBe(true);
+    expect(
+      roleHasPermissions(PlatformRole.BILLING_ADMIN, [
+        P.REGULATORY_CONFIG_READ,
+      ]),
+    ).toBe(false);
+  });
+
   it('requires every listed permission', () => {
     expect(
       roleHasPermissions(PlatformRole.SUPPORT, [
