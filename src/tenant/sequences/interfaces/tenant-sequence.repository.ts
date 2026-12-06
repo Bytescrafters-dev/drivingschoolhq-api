@@ -3,6 +3,8 @@ export const TENANT_SEQUENCE_REPOSITORY = Symbol('TENANT_SEQUENCE_REPOSITORY');
 /** Keys of per-tenant counters. */
 export const TenantSequenceKey = {
   CUSTOMER: 'CUSTOMER',
+  /** Licence application numbers (LA-000001), continuous. */
+  LICENCE_APPLICATION: 'LICENCE_APPLICATION',
 } as const;
 
 export type TenantSequenceKey =

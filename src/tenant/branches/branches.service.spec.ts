@@ -306,6 +306,19 @@ describe('BranchesService', () => {
       expect(branch.status).toBe(BranchStatus.CLOSED);
     });
 
+    it('refuses to close a branch with open licence applications', async () => {
+      const { service, owner, actor, branches, tenant } = setup();
+      const kandy = branches.seed({ tenantId: tenant.id, name: 'Kandy' });
+      branches.openLicenceApplications.set(kandy.id, 1);
+      await expectAppError(
+        service.close(actor(owner), kandy.id, META),
+        'BRANCH_HAS_OPEN_APPLICATIONS',
+      );
+      branches.openLicenceApplications.set(kandy.id, 0);
+      const { branch } = await service.close(actor(owner), kandy.id, META);
+      expect(branch.status).toBe(BranchStatus.CLOSED);
+    });
+
     it('locks out active staff for whom it was the only active branch', async () => {
       const { service, owner, user, actor, branches, tenant, sessions, main } =
         setup();

@@ -98,6 +98,11 @@ export interface BranchRepository {
   countHomeVehicles(tenantId: string, branchId: string): Promise<number>;
   /** SCHEDULED/ACTIVE loans and rentals-in of vehicles to this branch. */
   countOpenVehicleBookings(tenantId: string, branchId: string): Promise<number>;
+  /** DRAFT, ACTIVE and ON_HOLD licence applications of this branch. */
+  countOpenLicenceApplications(
+    tenantId: string,
+    branchId: string,
+  ): Promise<number>;
   /**
    * Locks any branch of the tenant (FOR UPDATE), without an access check:
    * for cross-branch actions (a loan to a branch the actor doesn't work in).

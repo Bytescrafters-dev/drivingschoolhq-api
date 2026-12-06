@@ -228,6 +228,7 @@ type TenantMe = {
 | `409 BRANCH_NOT_CLOSED` | reopen an active branch | Toast; refetch |
 | `409 LAST_ACTIVE_BRANCH` | closing the only ACTIVE branch | "A school must keep at least one active branch." |
 | `409 BRANCH_HAS_VEHICLES` | closing a branch that is home to non-retired vehicles | "Transfer or retire this branch's vehicles first." (link to Vehicles) |
+| `409 BRANCH_HAS_OPEN_APPLICATIONS` | closing a branch that still has draft, active or on-hold licence applications | "Cancel or abandon this branch's open licence applications first." (link to the Applications list filtered to open statuses) |
 
 ### 4.3 Field rules (create and edit forms)
 

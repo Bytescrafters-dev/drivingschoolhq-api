@@ -188,6 +188,13 @@ export class InMemoryBranchRepository implements BranchRepository {
     return this.openVehicleBookings.get(branchId) ?? 0;
   }
 
+  /** Open licence applications per branch id (set by tests). */
+  readonly openLicenceApplications = new Map<string, number>();
+
+  async countOpenLicenceApplications(_tenantId: string, branchId: string) {
+    return this.openLicenceApplications.get(branchId) ?? 0;
+  }
+
   async lockById(tenantId: string, branchId: string) {
     return this.findById(tenantId, branchId);
   }

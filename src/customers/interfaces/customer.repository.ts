@@ -161,6 +161,8 @@ export interface CustomerRepository {
   findById(tenantId: string, id: string): Promise<Customer | null>;
   /** SELECT … FOR UPDATE; call inside a transaction. */
   lockById(tenantId: string, id: string): Promise<LockedCustomer | null>;
+  /** Whether the customer has a DRAFT, ACTIVE or ON_HOLD licence application. */
+  hasOpenLicenceApplication(tenantId: string, id: string): Promise<boolean>;
   /** Same duplicate errors as create. */
   update(tenantId: string, id: string, change: CustomerChange): Promise<void>;
   setStatus(

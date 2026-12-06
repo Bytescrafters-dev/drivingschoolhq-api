@@ -394,6 +394,13 @@ export class CustomersService {
           'The customer is already inactive',
         );
       }
+      if (await this.customers.hasOpenLicenceApplication(actor.tenantId, id)) {
+        throw new AppError(
+          'CONFLICT',
+          'CUSTOMER_HAS_OPEN_APPLICATION',
+          'Close the customer’s open licence application before deactivating them',
+        );
+      }
       await this.customers.setStatus(actor.tenantId, id, {
         status: 'INACTIVE',
         at: this.clock.now(),
@@ -480,6 +487,27 @@ export class CustomersService {
       });
     });
     return this.get(actor, id);
+  }
+
+  /**
+   * Locks an ACTIVE customer for a licence-application change (call inside
+   * the caller's transaction). Serialises with deactivation, so a customer
+   * can't be deactivated while an application for them is being opened.
+   */
+  async lockForApplication(
+    tenantId: string,
+    id: string,
+  ): Promise<LockedCustomer> {
+    const customer = await this.customers.lockById(tenantId, id);
+    if (!customer) throw customerNotFound();
+    if (customer.status === CustomerStatus.INACTIVE) {
+      throw new AppError(
+        'CONFLICT',
+        'CUSTOMER_INACTIVE',
+        'Reactivate the customer before opening an application',
+      );
+    }
+    return customer;
   }
 
   /** A short-lived signed URL to show the current photo (inline). */

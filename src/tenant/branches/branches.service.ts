@@ -234,6 +234,18 @@ export class BranchesService {
           'Return or cancel the vehicles on loan or rented to this branch before closing it',
         );
       }
+      if (
+        (await this.branches.countOpenLicenceApplications(
+          actor.tenantId,
+          branchId,
+        )) > 0
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'BRANCH_HAS_OPEN_APPLICATIONS',
+          'Close (cancel or abandon) the open licence applications of this branch before closing it',
+        );
+      }
       // Who loses their last ACTIVE branch (computed before the status flips).
       const lockedOutStaff = await this.branches.findExclusiveUsers(
         actor.tenantId,

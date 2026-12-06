@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
-import { CustomerStatus } from '../../generated/prisma/enums.js';
+import {
+  CustomerStatus,
+  LicenceApplicationStatus,
+} from '../../generated/prisma/enums.js';
 import { violatedUniqueIndex } from '../../prisma/prisma-errors.js';
 import { TransactionManager } from '../../prisma/transaction-manager.js';
 import { nicTaken, passportTaken } from '../customer-identity.js';
@@ -242,6 +245,29 @@ export class PrismaCustomerRepository implements CustomerRepository {
       where: { tenantId, id },
       select: LOCK_SELECT,
     });
+  }
+
+  async hasOpenLicenceApplication(
+    tenantId: string,
+    id: string,
+  ): Promise<boolean> {
+    // Read-only check on the applications table (its module depends on this
+    // one, so the reverse lookup is a query, not a module import).
+    const open = await this.tx.client.licenceApplication.findFirst({
+      where: {
+        tenantId,
+        customerId: id,
+        status: {
+          in: [
+            LicenceApplicationStatus.DRAFT,
+            LicenceApplicationStatus.ACTIVE,
+            LicenceApplicationStatus.ON_HOLD,
+          ],
+        },
+      },
+      select: { id: true },
+    });
+    return open !== null;
   }
 
   async update(tenantId: string, id: string, change: CustomerChange) {

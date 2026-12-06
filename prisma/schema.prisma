@@ -326,6 +326,7 @@ model Tenant {
   customerDrivingConditions CustomerDrivingCondition[]
   sequences                 TenantSequence[]
   storedFiles               StoredFile[]
+  licenceApplications       LicenceApplication[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -569,6 +570,7 @@ model LicenceApplicationTypeVersion {
   documentRequirements ApplicationTypeDocumentRequirement[]
   stageRequirements    ApplicationTypeStageRequirement[]
   eligibilityRules     ApplicationTypeEligibilityRule[]
+  licenceApplications  LicenceApplication[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -727,29 +729,31 @@ model TenantUser {
   createdByTenantUser      TenantUser?        @relation("TenantUserCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
   createdTenantUsers       TenantUser[]       @relation("TenantUserCreatedBy")
 
-  sessions                   TenantUserSession[]
-  auditLogEntries            TenantAuditLog[]
-  branchAssignments          TenantUserBranch[]
-  createdBranches            Branch[]                   @relation("BranchCreatedBy")
-  recordedBranchLicences     BranchSchoolLicence[]      @relation("BranchLicenceRecordedBy")
-  instructorProfile          InstructorProfile?         @relation("InstructorProfileUser")
-  createdInstructorProfiles  InstructorProfile[]        @relation("InstructorProfileCreatedBy")
-  recordedInstructorLicences InstructorLicence[]        @relation("InstructorLicenceRecordedBy")
-  createdVehicles            Vehicle[]                  @relation("VehicleCreatedBy")
-  recordedOdometerReadings   VehicleOdometerReading[]   @relation("OdometerRecordedBy")
-  recordedMaintenance        VehicleMaintenanceRecord[] @relation("MaintenanceRecordedBy")
-  createdVehicleAccesses     BranchVehicleAccess[]      @relation("VehicleAccessCreatedBy")
-  handedOverVehicleAccesses  BranchVehicleAccess[]      @relation("VehicleAccessHandedOverBy")
-  returnedVehicleAccesses    BranchVehicleAccess[]      @relation("VehicleAccessReturnedBy")
-  cancelledVehicleAccesses   BranchVehicleAccess[]      @relation("VehicleAccessCancelledBy")
-  createdRentalOuts          VehicleRentalOut[]         @relation("RentalOutCreatedBy")
-  handedOverRentalOuts       VehicleRentalOut[]         @relation("RentalOutHandedOverBy")
-  returnedRentalOuts         VehicleRentalOut[]         @relation("RentalOutReturnedBy")
-  cancelledRentalOuts        VehicleRentalOut[]         @relation("RentalOutCancelledBy")
-  createdCustomers           Customer[]                 @relation("CustomerCreatedBy")
-  deactivatedCustomers       Customer[]                 @relation("CustomerDeactivatedBy")
-  createdDrivingConditions   CustomerDrivingCondition[] @relation("DrivingConditionCreatedBy")
-  uploadedFiles              StoredFile[]               @relation("StoredFileUploadedBy")
+  sessions                     TenantUserSession[]
+  auditLogEntries              TenantAuditLog[]
+  branchAssignments            TenantUserBranch[]
+  createdBranches              Branch[]                   @relation("BranchCreatedBy")
+  recordedBranchLicences       BranchSchoolLicence[]      @relation("BranchLicenceRecordedBy")
+  instructorProfile            InstructorProfile?         @relation("InstructorProfileUser")
+  createdInstructorProfiles    InstructorProfile[]        @relation("InstructorProfileCreatedBy")
+  recordedInstructorLicences   InstructorLicence[]        @relation("InstructorLicenceRecordedBy")
+  createdVehicles              Vehicle[]                  @relation("VehicleCreatedBy")
+  recordedOdometerReadings     VehicleOdometerReading[]   @relation("OdometerRecordedBy")
+  recordedMaintenance          VehicleMaintenanceRecord[] @relation("MaintenanceRecordedBy")
+  createdVehicleAccesses       BranchVehicleAccess[]      @relation("VehicleAccessCreatedBy")
+  handedOverVehicleAccesses    BranchVehicleAccess[]      @relation("VehicleAccessHandedOverBy")
+  returnedVehicleAccesses      BranchVehicleAccess[]      @relation("VehicleAccessReturnedBy")
+  cancelledVehicleAccesses     BranchVehicleAccess[]      @relation("VehicleAccessCancelledBy")
+  createdRentalOuts            VehicleRentalOut[]         @relation("RentalOutCreatedBy")
+  handedOverRentalOuts         VehicleRentalOut[]         @relation("RentalOutHandedOverBy")
+  returnedRentalOuts           VehicleRentalOut[]         @relation("RentalOutReturnedBy")
+  cancelledRentalOuts          VehicleRentalOut[]         @relation("RentalOutCancelledBy")
+  createdCustomers             Customer[]                 @relation("CustomerCreatedBy")
+  deactivatedCustomers         Customer[]                 @relation("CustomerDeactivatedBy")
+  createdDrivingConditions     CustomerDrivingCondition[] @relation("DrivingConditionCreatedBy")
+  uploadedFiles                StoredFile[]               @relation("StoredFileUploadedBy")
+  createdLicenceApplications   LicenceApplication[]       @relation("LicenceApplicationCreatedBy")
+  finalizedLicenceApplications LicenceApplication[]       @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -789,12 +793,14 @@ model VehicleClass {
   description String
   sortOrder   Int    @unique
 
-  permittedForGrades       DrivingSchoolGradeVehicleClass[]
-  branchOfferings          BranchVehicleClass[]
-  instructorQualifications InstructorVehicleClass[]
-  vehicles                 Vehicle[]
-  applicationTypeVersions  ApplicationTypeVehicleClass[]
-  eligibilityRuleScopes    ApplicationTypeEligibilityRuleVehicleClass[]
+  permittedForGrades        DrivingSchoolGradeVehicleClass[]
+  branchOfferings           BranchVehicleClass[]
+  instructorQualifications  InstructorVehicleClass[]
+  vehicles                  Vehicle[]
+  applicationTypeVersions   ApplicationTypeVehicleClass[]
+  eligibilityRuleScopes     ApplicationTypeEligibilityRuleVehicleClass[]
+  applicationVehicleClasses ApplicationVehicleClass[]
+  existingLicenceClasses    ExistingLicenceClass[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -862,6 +868,7 @@ model Branch {
   lentVehicles        BranchVehicleAccess[] @relation("VehicleAccessLenderBranch")
   rentalOuts          VehicleRentalOut[]    @relation("RentalOutHomeBranch")
   registeredCustomers Customer[]            @relation("CustomerRegisteredBranch")
+  licenceApplications LicenceApplication[]  @relation("LicenceApplicationBranch")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1517,7 +1524,8 @@ model Customer {
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
 
-  drivingConditions CustomerDrivingCondition[]
+  drivingConditions   CustomerDrivingCondition[]
+  licenceApplications LicenceApplication[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, customerNumber])
@@ -1598,10 +1606,188 @@ model StoredFile {
   createdAt              DateTime          @default(now())
   availableAt            DateTime?
 
-  customerPhotos Customer[] @relation("CustomerProfilePhoto")
+  customerPhotos          Customer[]          @relation("CustomerProfilePhoto")
+  applicantSnapshotPhotos ApplicantSnapshot[] @relation("ApplicantSnapshotPhoto")
 
   @@unique([tenantId, id])
   @@index([status, createdAt])
   @@index([tenantId, uploadedByTenantUserId])
   @@map("stored_files")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — licence applications
+// =============================================================================
+
+/// Open = DRAFT, ACTIVE, ON_HOLD (a customer has at most one open application
+/// per tenant: partial unique index). The others are final.
+enum LicenceApplicationStatus {
+  DRAFT
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  REJECTED
+  CANCELLED
+  ABANDONED
+}
+
+enum ApplicationVehicleClassStatus {
+  ACTIVE
+  CANCELLED
+  COMPLETED
+}
+
+/// The central operational case: one customer, one branch, pinned to the
+/// regulatory version in force when it was created.
+model LicenceApplication {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branchId   String   @db.Uuid
+  branch     Branch   @relation("LicenceApplicationBranch", fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  customerId String   @db.Uuid
+  customer   Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+
+  /// Pinned configuration; never changes for this application.
+  applicationTypeVersionId String                        @db.Uuid
+  applicationTypeVersion   LicenceApplicationTypeVersion @relation(fields: [applicationTypeVersionId], references: [id], onDelete: Restrict)
+
+  /// Business identifier, "LA-000001"; never used for authorization.
+  applicationNumber String
+  /// Opaque, random, immutable: what the Student Training ID QR encodes.
+  scanIdentifier    String @unique @db.Uuid
+
+  status   LicenceApplicationStatus @default(DRAFT)
+  /// +1 whenever a fact used by reviews changes (stale-review detection).
+  revision Int                      @default(1)
+
+  /// The actual date the application was lodged with the DMT, when known.
+  dmtApplicationDate DateTime? @db.Date
+  activatedAt        DateTime?
+
+  finalizedAt             DateTime?
+  finalizedByTenantUserId String?     @db.Uuid
+  finalizedBy             TenantUser? @relation("LicenceApplicationFinalizedBy", fields: [tenantId, finalizedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  finalizationReason      String?
+
+  createdByTenantUserId String     @db.Uuid
+  createdBy             TenantUser @relation("LicenceApplicationCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  applicantSnapshot       ApplicantSnapshot?
+  existingLicenceSnapshot ExistingLicenceSnapshot?
+  vehicleClasses          ApplicationVehicleClass[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, applicationNumber])
+  @@index([tenantId, branchId, status, createdAt])
+  @@index([tenantId, customerId, createdAt])
+  @@index([tenantId, applicationTypeVersionId])
+  @@index([applicationTypeVersionId])
+  @@index([tenantId, createdByTenantUserId])
+  @@index([tenantId, finalizedByTenantUserId])
+  @@map("licence_applications")
+}
+
+/// The applicant's details used for one application. Captured from the
+/// customer at draft creation; refreshed only explicitly while DRAFT; locked
+/// at activation.
+model ApplicantSnapshot {
+  id            String             @id @default(uuid()) @db.Uuid
+  tenantId      String             @db.Uuid
+  applicationId String             @db.Uuid
+  application   LicenceApplication @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+
+  lastName         String
+  otherNames       String
+  nameWithInitials String
+  dateOfBirth      DateTime @db.Date
+  gender           Gender
+
+  nicNumber       String?
+  nicKey          String?
+  passportNumber  String?
+  passportCountry String? @db.Char(2)
+  nationality     String  @db.Char(2)
+
+  phone        String
+  email        String?
+  addressLine1 String
+  addressLine2 String?
+  city         String
+  district     District
+  postalCode   String?
+
+  heightCm Int?
+
+  /// The customer's photo when captured (immutable file; never deleted while
+  /// referenced).
+  photoFileId String?     @db.Uuid
+  photo       StoredFile? @relation("ApplicantSnapshotPhoto", fields: [tenantId, photoFileId], references: [tenantId, id], onDelete: Restrict)
+
+  /// Condition types only (no notes): flags special assessment.
+  drivingConditionTypes     DrivingConditionType[]
+  requiresSpecialAssessment Boolean
+
+  capturedAt DateTime
+  lockedAt   DateTime?
+
+  @@unique([tenantId, applicationId])
+  @@index([tenantId, photoFileId])
+  @@map("applicant_snapshots")
+}
+
+/// The applicant's existing licence as recorded for this application
+/// (evidence, not official verification).
+model ExistingLicenceSnapshot {
+  id                  String             @id @default(uuid()) @db.Uuid
+  tenantId            String             @db.Uuid
+  applicationId       String             @db.Uuid
+  application         LicenceApplication @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  licenceNumber       String?
+  currentCardIssuedAt DateTime?          @db.Date
+  expiresAt           DateTime?          @db.Date
+
+  classes ExistingLicenceClass[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId])
+  @@map("existing_licence_snapshots")
+}
+
+/// A class the applicant already holds; firstObtainedAt is when the class
+/// was first obtained (a renewed card does not reset it).
+model ExistingLicenceClass {
+  snapshotId      String                  @db.Uuid
+  snapshot        ExistingLicenceSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  vehicleClassId  String                  @db.Uuid
+  vehicleClass    VehicleClass            @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+  firstObtainedAt DateTime?               @db.Date
+
+  @@id([snapshotId, vehicleClassId])
+  @@index([vehicleClassId])
+  @@map("existing_licence_classes")
+}
+
+/// A vehicle class requested on an application; future training, permits,
+/// tests and issuance attach to it.
+model ApplicationVehicleClass {
+  id             String                        @id @default(uuid()) @db.Uuid
+  tenantId       String                        @db.Uuid
+  applicationId  String                        @db.Uuid
+  application    LicenceApplication            @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  vehicleClassId String                        @db.Uuid
+  vehicleClass   VehicleClass                  @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+  status         ApplicationVehicleClassStatus @default(ACTIVE)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([applicationId, vehicleClassId])
+  @@unique([tenantId, applicationId, id])
+  @@index([vehicleClassId])
+  @@map("application_vehicle_classes")
 }

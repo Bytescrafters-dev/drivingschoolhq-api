@@ -2,9 +2,12 @@
 
 **Audience:** the frontend agent building the **driving-school dashboard**.
 
-**Status:** §1–§3 cover **Chunk 9A**: the configuration a school reads before opening an
-application. Chunk 9B will extend this document with drafts, the applicant snapshot, existing
-licence details, the list and the detail view.
+**Status:**
+- **§1–§3, Chunk 9A:** the configuration a school reads before opening an application.
+- **§4–§8, Chunk 9B:** drafts, the applicant snapshot, existing licence details, the list, the
+  detail view, the customer history and cancelling.
+- **Later chunks:** activation, hold/resume, stages, guideline reviews (9C) and the document
+  checklist (9D) will extend this or get their own documents.
 
 Backend: `src/licence-applications/`. Global configuration is managed by platform admins (see
 `platform-regulatory-configuration.md`); schools can only read the **published** configuration.
@@ -161,3 +164,294 @@ The permissions come from `GET /tenant/auth/me` → `user.permissions`.
        Label it "Advisory — the DMT decides eligibility".
    - **Keep `options.id`** for the create call (9B).
 3. **Branch switch:** if the user changes the working branch, refetch the options.
+
+---
+
+## 4. Licence applications (Chunk 9B)
+
+### 4.1 What an application is
+
+```text
+Customer (person, school-wide)
+ └── LicenceApplication  LA-000001   one branch, one type, pinned to one published version
+       ├── applicantSnapshot         the customer's details as used for THIS application
+       ├── existingLicence?          extension/upgrade types only (licence + held classes)
+       └── vehicleClasses[]          the requested classes
+```
+
+**Statuses:**
+
+| Status | Meaning | Open? |
+|---|---|---|
+| `DRAFT` | Saved registration, still being completed | yes |
+| `ACTIVE` | Activated school case (from 9C) | yes |
+| `ON_HOLD` | Paused (from 9C) | yes |
+| `COMPLETED` / `REJECTED` | Final (future modules) | no |
+| `CANCELLED` | Closed: cancelled | no |
+| `ABANDONED` | Closed: the applicant stopped coming | no |
+
+**One open application per customer** across all branches and types. A second one returns
+`409 CUSTOMER_HAS_OPEN_APPLICATION`; closing the open one frees the slot.
+
+**Identifiers:**
+- **`applicationNumber`** (`LA-000001`): what staff say and search for.
+- **`scanIdentifier`**: an opaque id for the future QR on the Student Training ID (9E). Never print
+  it as text and never use it in URLs.
+
+**The applicant snapshot:**
+- **Captured from the customer** when the draft is created.
+- **Doesn't follow the customer:** later customer edits don't change it.
+- **`applicantSnapshot.customerChangedSince: true`** means the customer record changed after
+  capture. While DRAFT, show a "Refresh from customer" button.
+- **Activation (9C) locks it for good.**
+
+### 4.2 Which branch an application uses
+
+| Endpoint | Branch used |
+|---|---|
+| `GET /tenant/licence-applications` (list) | the working branch (`X-Branch-Id`) |
+| `POST /tenant/licence-applications` (create) | the working branch (`X-Branch-Id`): the new application belongs to it |
+| everything on `/:id` | **the application's own branch**; `X-Branch-Id` is ignored |
+
+- **Access:** you can open and work on an application in **any branch you have access to**, e.g.
+  from the customer's history.
+- **Not accessible:** the result is `404 APPLICATION_NOT_FOUND`.
+- **Closed branch:** the application is readable, but changes return `409 BRANCH_CLOSED`.
+  - A branch can only be closed when it has **no open applications**: `POST /tenant/branches/:id/close`
+    returns `409 BRANCH_HAS_OPEN_APPLICATIONS`. Cancel or abandon them first, so closed branches
+    only ever hold closed applications.
+- **On screen:** when `application.branch.id` differs from the working branch, show "This
+  application belongs to **Kandy** branch". **Do not** switch the user's working branch.
+
+### 4.3 Permissions
+
+| Action | Permission |
+|---|---|
+| List, detail, configuration, photo, customer history | `APPLICATIONS_VIEW` (all roles) |
+| Create, edit draft, refresh snapshot, DMT date | `APPLICATIONS_MANAGE` (front desk and above) |
+| Cancel a **DRAFT** | `APPLICATIONS_MANAGE` |
+| Cancel an ACTIVE/ON_HOLD application, abandon any open one | `APPLICATIONS_ADMIN` (Branch Manager and above); otherwise `403 TENANT_PERMISSION_DENIED` |
+
+Suspended schools: reads work, every change returns `403 TENANT_SUSPENDED`.
+
+---
+
+## 5. Endpoints (9B)
+
+### 5.1 Create a draft
+
+`POST /tenant/licence-applications` (`X-Branch-Id` required):
+
+```json
+{
+  "customerId": "…",
+  "applicationTypeId": "…",
+  "expectedVersionId": "<options.id from §2.2>",
+  "vehicleClassCodes": ["A", "B"],
+  "existingLicence": {
+    "licenceNumber": "B7654321",
+    "currentCardIssuedAt": "2024-02-01",
+    "expiresAt": "2032-01-31",
+    "classes": [{ "vehicleClassCode": "B", "firstObtainedAt": "2014-05-10" }]
+  }
+}
+```
+
+**`existingLicence`:**
+- Only allowed when the options said `collectsExistingLicence: true`.
+- Every field is optional, since unknown is fine.
+- Dates are `YYYY-MM-DD`.
+- `firstObtainedAt` is when the class was **first** obtained, not the current card's issue date.
+
+**`201`** returns `{ application: Application, warnings: Warning[] }` (§6).
+
+**Warnings never block.** For now: `REQUESTED_CLASS_ALREADY_HELD`, when a requested class appears
+in the recorded existing licence. Show it as a yellow notice.
+
+**Errors:**
+
+| Status | Code | When / UI |
+|---|---|---|
+| 404 | `CUSTOMER_NOT_FOUND` | unknown customer |
+| 409 | `CUSTOMER_INACTIVE` | the customer is deactivated: reactivate first |
+| 404 | `APPLICATION_TYPE_NOT_AVAILABLE` | the type is no longer offered: refresh the type list |
+| 409 | `APPLICATION_TYPE_VERSION_STALE` | the configuration changed while the form was open. `details.currentVersionId`. Reload the options, show the updated checklist and guidelines, and let the user resubmit. |
+| 400 | `VEHICLE_CLASS_NOT_ALLOWED_FOR_APPLICATION_TYPE` | `details.vehicleClassCodes` |
+| 409 | `VEHICLE_CLASS_NOT_OFFERED_BY_BRANCH` | `details.vehicleClassCodes` |
+| 409 | `BRANCH_PROFILE_INCOMPLETE` | the branch has no recorded licence |
+| 400 | `DUPLICATE_VEHICLE_CLASS`, `VEHICLE_CLASS_REQUIRED` | |
+| 400 | `EXISTING_LICENCE_NOT_APPLICABLE` | this type doesn't record an existing licence |
+| 400 | `INVALID_EXISTING_LICENCE` | a future issue or first-obtained date, expiry before issue, a class listed twice, a class before the date of birth |
+| 400 | `UNKNOWN_VEHICLE_CLASS` | a held class code doesn't exist |
+| 409 | `CUSTOMER_HAS_OPEN_APPLICATION` | see below |
+
+**`CUSTOMER_HAS_OPEN_APPLICATION`:**
+- **The user can access that application's branch:** the error carries
+  `details: { applicationId, applicationNumber, status }`. Offer "Open LA-000123".
+- **Otherwise:** there are no details. Show "This customer already has an open application in
+  another branch".
+
+### 5.2 List (working branch)
+
+`GET /tenant/licence-applications?status=&applicationTypeId=&vehicleClassCode=&search=&sort=&page=&pageSize=`
+
+| Parameter | Values | Default |
+|---|---|---|
+| `status` | a status, or `ALL` | `ALL` |
+| `search` | ≥ 2 characters; application number (`LA000012` works too), customer number, applicant name, NIC or passport prefix | |
+| `sort` | `createdAt` (newest first), `applicationNumber`, `name` | `createdAt` |
+| `pageSize` | ≤ 100 | 20 |
+
+```json
+{
+  "items": [
+    {
+      "id": "…", "applicationNumber": "LA-000001", "status": "DRAFT",
+      "branch": { "id": "…", "name": "Main Branch" },
+      "applicationType": { "id": "…", "code": "FIRST_LIGHT_LICENCE", "name": "First Light Vehicle Licence" },
+      "customer": { "id": "…", "customerNumber": "CUS-000001" },
+      "applicant": { "lastName": "Perera", "otherNames": "Nimal Kumara", "nameWithInitials": "N. K. Perera", "nicNumber": "912345678V", "passportNumber": null, "passportCountry": null },
+      "vehicleClassCodes": ["A", "B"],
+      "dmtApplicationDate": null,
+      "createdAt": "…"
+    }
+  ],
+  "total": 1, "page": 1, "pageSize": 20
+}
+```
+
+Names and identity come from the **snapshot**, not the live customer.
+
+### 5.3 Detail and related reads
+
+| Endpoint | Returns |
+|---|---|
+| `GET /tenant/licence-applications/:id` | `{ application, warnings }` |
+| `GET /tenant/licence-applications/:id/configuration` | the **pinned** configuration, same shape as §2.2 minus `vehicleClasses[].available`. Use it for the checklist and guidelines of an existing application, never the current options. |
+| `GET /tenant/licence-applications/:id/applicant-photo` | `{ url, expiresAt }`, a short-lived signed URL of the snapshot photo. `404 APPLICANT_PHOTO_NOT_SET` when there is none. Refetch after expiry; don't cache the URL. |
+| `GET /tenant/customers/:id/licence-applications` | `{ items: Summary[] }`, all the customer's applications in branches you can access, newest first. Show it on the customer profile. |
+
+### 5.4 Edit a draft
+
+`PATCH /tenant/licence-applications/:id` (DRAFT only):
+
+```json
+{ "vehicleClassCodes": ["B1", "B"], "existingLicence": { … } }
+```
+
+- **Fields:** send only what changes. `existingLicence: null` removes the recorded licence;
+  `vehicleClassCodes` can't be `null`.
+- **No-op edits:** sending the same values changes nothing (no revision bump, no audit entry).
+- **The type can't change:** to use another type, cancel the draft and create a new one.
+- **Classes:** classes already on the draft stay valid even if the branch stops offering them;
+  newly added classes must be offered.
+- **Errors:** as for create, plus `409 INVALID_APPLICATION_TRANSITION` (not a DRAFT).
+
+### 5.5 Refresh the applicant snapshot
+
+`POST /tenant/licence-applications/:id/refresh-applicant-snapshot` (DRAFT only):
+- re-captures name, identity, contact, address, height, photo and driving-condition flags from the
+  customer;
+- when no snapshot field changed (e.g. only the blood group was edited), it still clears
+  `customerChangedSince`, with no revision bump or audit entry.
+
+### 5.6 DMT application date
+
+`PUT /tenant/licence-applications/:id/dmt-application-date` with `{ "date": "2026-01-05" }` or
+`{ "date": null }` to clear:
+- **When:** DRAFT, ACTIVE or ON_HOLD.
+- **What it is:** the date the application was actually lodged with the DMT. Never in the future
+  (`400 DMT_APPLICATION_DATE_IN_FUTURE`); it may be before the school registration. An impossible
+  date (e.g. `2026-02-30`) returns `400 INVALID_DATE`.
+- **Label it** "Date lodged with DMT (if known)". It feeds the DMT-date guidelines in 9C, e.g. the
+  24-month holding rule.
+
+### 5.7 Cancel / abandon
+
+| Endpoint | Body | Permission |
+|---|---|---|
+| `POST /tenant/licence-applications/:id/cancel` | `{ "reason": "Created by mistake" }` | see §4.3 |
+| `POST /tenant/licence-applications/:id/abandon` | `{ "reason": "No contact for 6 months" }` | ADMIN |
+
+- **Reason:** 1–500 characters.
+- **Effect:** both work on any open status, make the application read-only, and free the
+  customer's open slot.
+- **Errors:** `409 INVALID_APPLICATION_TRANSITION` (already closed); `400 REASON_REQUIRED` /
+  `VALIDATION_FAILED`.
+
+---
+
+## 6. Application response
+
+```ts
+Application = {
+  id; applicationNumber; scanIdentifier;
+  status: 'DRAFT' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'REJECTED' | 'CANCELLED' | 'ABANDONED';
+  revision: number;                 // increases when reviewed facts change (used in 9C)
+  dmtApplicationDate: 'YYYY-MM-DD' | null;
+  activatedAt: string | null;
+  finalizedAt: string | null; finalizedBy: { id; fullName } | null; finalizationReason: string | null;
+  branch: { id; name };
+  customer: { id; customerNumber };
+  version: { id; versionNumber; applicationType: { id; code; name } };
+  vehicleClasses: { id; vehicleClass: { id; code; name }; status: 'ACTIVE' | 'CANCELLED' | 'COMPLETED' }[];
+  applicantSnapshot: {
+    lastName; otherNames; nameWithInitials; dateOfBirth: 'YYYY-MM-DD'; gender;
+    nicNumber; passportNumber; passportCountry; nationality;
+    phone; email; addressLine1; addressLine2; city; district; postalCode;
+    heightCm: number | null;
+    photo: { fileId } | null;
+    drivingConditionTypes: ('HEARING_IMPAIRMENT' | 'MONOCULAR_VISION' | 'PHYSICAL_DISABILITY' | 'OTHER')[];
+    requiresSpecialAssessment: boolean;
+    capturedAt: string; lockedAt: string | null;
+    customerChangedSince: boolean;
+  };
+  existingLicence: {
+    licenceNumber: string | null; currentCardIssuedAt: string | null; expiresAt: string | null;
+    classes: { vehicleClass: { id; code; name }; firstObtainedAt: string | null }[];
+  } | null;
+  createdBy: { id; fullName }; createdAt; updatedAt;
+}
+Warning = { code: 'REQUESTED_CLASS_ALREADY_HELD'; message: string; vehicleClassCodes: string[] }
+```
+
+Condition **notes** and blood group are never part of an application.
+
+---
+
+## 7. Suggested screens
+
+1. **New application** (from the Applications list or a customer profile):
+   1. **Customer:** search or look up (customer module). If not found → register → come back.
+   2. **Type and classes:** the §2.2 options. Show the existing-licence section only when
+      `collectsExistingLicence`, and the guidelines panel. **Save as draft** → `POST`.
+      - On `APPLICATION_TYPE_VERSION_STALE`: reload the options and show "Requirements were
+        updated — please review".
+      - On `CUSTOMER_HAS_OPEN_APPLICATION`: link to it when details are present.
+   3. **After saving:** go to the application detail. Documents, guideline review and activation
+      come in 9C/9D.
+2. **Applications list** (working branch): status tabs (All / Draft / Active / On hold / Closed),
+   type and class filters, search, and paging.
+3. **Application detail:**
+   - **Header:** number, status badge, branch (with the "belongs to" note), type and version, and
+     "created by / at".
+   - **Applicant card:** the snapshot data, and the photo via `/applicant-photo`. While DRAFT and
+     `customerChangedSince`, show "Customer details changed — Refresh".
+   - **Requested classes:** editable while DRAFT.
+   - **Existing licence:** editable while DRAFT, when the type collects it.
+   - **DMT application date:** editable while open.
+   - **Actions:** Cancel (front desk only for drafts), Abandon (managers). Closed applications show
+     the reason and who closed them, read-only.
+4. **Customer profile → "Applications" tab:** `GET /tenant/customers/:id/licence-applications`.
+   Rows open the detail even if they belong to another branch you can access.
+
+---
+
+## 8. Not in 9B
+
+These come later:
+- **9C:** activation, hold/resume, stage list, guideline evaluation and acknowledgements.
+- **9D:** the document checklist and optional uploads.
+- **9E:** the Student Training ID and QR scan.
+
+Don't show activation buttons yet.

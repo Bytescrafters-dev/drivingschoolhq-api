@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import {
   BranchStatus,
+  LicenceApplicationStatus,
   TenantUserBranchAccess,
   TenantUserStatus,
   VehicleBookingStatus,
@@ -195,6 +196,27 @@ export class PrismaBranchRepository implements BranchRepository {
         tenantId,
         homeBranchId: branchId,
         status: { not: VehicleStatus.RETIRED },
+      },
+    });
+  }
+
+  countOpenLicenceApplications(
+    tenantId: string,
+    branchId: string,
+  ): Promise<number> {
+    // Read-only count on the applications table (that module depends on
+    // branches, so the reverse check is a query, not an import).
+    return this.tx.client.licenceApplication.count({
+      where: {
+        tenantId,
+        branchId,
+        status: {
+          in: [
+            LicenceApplicationStatus.DRAFT,
+            LicenceApplicationStatus.ACTIVE,
+            LicenceApplicationStatus.ON_HOLD,
+          ],
+        },
       },
     });
   }

@@ -112,6 +112,13 @@ export class InMemoryCustomerRepository implements CustomerRepository {
     };
   }
 
+  /** Customers (by id) that tests mark as having an open application. */
+  readonly withOpenApplication = new Set<string>();
+
+  async hasOpenLicenceApplication(_tenantId: string, id: string) {
+    return this.withOpenApplication.has(id);
+  }
+
   async update(tenantId: string, id: string, change: CustomerChange) {
     const row = this.rows.find((r) => r.tenantId === tenantId && r.id === id)!;
     this.assertUnique({ ...row, ...change });

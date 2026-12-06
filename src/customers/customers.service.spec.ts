@@ -307,6 +307,34 @@ describe('CustomersService', () => {
   });
 
   describe('status', () => {
+    it('refuses to deactivate a customer with an open licence application', async () => {
+      const { service, actor, branch, customers } = customersSetup();
+      const { customer } = await service.create(actor, branch, input(), META);
+      customers.withOpenApplication.add(customer.id);
+      await expectAppError(
+        service.deactivate(actor, customer.id, 'Left', META),
+        'CUSTOMER_HAS_OPEN_APPLICATION',
+      );
+      expect((await service.get(actor, customer.id)).status).toBe('ACTIVE');
+    });
+
+    it('locks only active customers for an application', async () => {
+      const { service, actor, branch } = customersSetup();
+      const { customer } = await service.create(actor, branch, input(), META);
+      expect(
+        (await service.lockForApplication(actor.tenantId, customer.id)).id,
+      ).toBe(customer.id);
+      await expectAppError(
+        service.lockForApplication('other-tenant', customer.id),
+        'CUSTOMER_NOT_FOUND',
+      );
+      await service.deactivate(actor, customer.id, 'Left', META);
+      await expectAppError(
+        service.lockForApplication(actor.tenantId, customer.id),
+        'CUSTOMER_INACTIVE',
+      );
+    });
+
     it('deactivates (read-only, still found by lookup) and reactivates', async () => {
       const { service, actor, branch, audit } = customersSetup();
       const { customer } = await service.create(actor, branch, input(), META);

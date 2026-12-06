@@ -1,0 +1,63 @@
+import { toIsoDate } from '../../common/time/calendar-date.js';
+import type {
+  LicenceApplicationDetails,
+  LicenceApplicationSummary,
+} from './interfaces/licence-application.repository.js';
+import type { ApplicationResult } from './licence-applications.service.js';
+
+const date = (value: Date | null) => (value ? toIsoDate(value) : null);
+
+export function toApplicationResponse(application: LicenceApplicationDetails) {
+  const {
+    tenantId: _tenantId,
+    customer,
+    applicantSnapshot: snapshot,
+    existingLicence,
+    dmtApplicationDate,
+    ...rest
+  } = application;
+  const {
+    nicKey: _nicKey,
+    photoFileId,
+    dateOfBirth,
+    capturedAt,
+    ...applicant
+  } = snapshot;
+  return {
+    ...rest,
+    dmtApplicationDate: date(dmtApplicationDate),
+    customer: { id: customer.id, customerNumber: customer.customerNumber },
+    applicantSnapshot: {
+      ...applicant,
+      dateOfBirth: toIsoDate(dateOfBirth),
+      photo: photoFileId ? { fileId: photoFileId } : null,
+      capturedAt,
+      /** The customer record changed after capture: offer "Refresh". */
+      customerChangedSince: customer.updatedAt > capturedAt,
+    },
+    existingLicence: existingLicence
+      ? {
+          licenceNumber: existingLicence.licenceNumber,
+          currentCardIssuedAt: date(existingLicence.currentCardIssuedAt),
+          expiresAt: date(existingLicence.expiresAt),
+          classes: existingLicence.classes.map((c) => ({
+            vehicleClass: c.vehicleClass,
+            firstObtainedAt: date(c.firstObtainedAt),
+          })),
+        }
+      : null,
+  };
+}
+
+export function toApplicationResultResponse(result: ApplicationResult) {
+  return {
+    application: toApplicationResponse(result.application),
+    warnings: result.warnings,
+  };
+}
+
+export function toApplicationSummaryResponse(
+  summary: LicenceApplicationSummary,
+) {
+  return { ...summary, dmtApplicationDate: date(summary.dmtApplicationDate) };
+}
