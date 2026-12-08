@@ -207,12 +207,46 @@ describe('Licence applications (e2e)', () => {
     ).body.customer.id as string;
   }
 
+  /**
+   * A fresh submission (new request id). Core tests use a free package so
+   * closing needs no financial disposition; finance tests set real prices.
+   */
   const create = (token: string, branchId: string, body: object) =>
     http()
       .post('/tenant/licence-applications')
       .set(bearer(token))
       .set('X-Branch-Id', branchId)
-      .send(body);
+      .send({
+        requestId: crypto.randomUUID(),
+        packagePrice: { amount: '0', notes: 'Test package' },
+        ...body,
+      });
+
+  /** Adds/withdraws classes keeping the price (sequence from the summary). */
+  async function amendClasses(
+    token: string,
+    id: string,
+    change: { add?: string[]; withdraw?: string[] },
+  ) {
+    const { financialSequence } = (
+      await http()
+        .get(`/tenant/licence-applications/${id}/financial-summary`)
+        .set(bearer(token))
+        .expect(200)
+    ).body;
+    return (
+      await http()
+        .post(`/tenant/licence-applications/${id}/class-amendments`)
+        .set(bearer(token))
+        .send({
+          expectedFinancialSequence: financialSequence,
+          ...change,
+          reason: 'Customer request',
+          price: { unchanged: true },
+        })
+        .expect(201)
+    ).body;
+  }
 
   async function firstLight(customerId: string, classes = ['A', 'B']) {
     return {
@@ -425,11 +459,34 @@ describe('Licence applications (e2e)', () => {
     const second = await create(s.owner, s.mainBranchId, body).expect(201);
     expect(second.body.application.applicationNumber).toBe('LA-000002');
 
+    // Status groups for the list tabs.
+    const listed = async (status: string) =>
+      (
+        await http()
+          .get('/tenant/licence-applications')
+          .set(bearer(s.owner))
+          .set('X-Branch-Id', s.mainBranchId)
+          .query({ status, sort: 'applicationNumber' })
+          .expect(200)
+      ).body.items.map(
+        (i: { applicationNumber: string }) => i.applicationNumber,
+      );
+    expect(await listed('OPEN')).toEqual(['LA-000002']);
+    expect(await listed('CLOSED')).toEqual(['LA-000001']);
+    expect(await listed('CANCELLED')).toEqual(['LA-000001']);
+    expect(await listed('ALL')).toEqual(['LA-000001', 'LA-000002']);
+    await http()
+      .get('/tenant/licence-applications')
+      .set(bearer(s.owner))
+      .set('X-Branch-Id', s.mainBranchId)
+      .query({ status: 'FOO' })
+      .expect(400);
+
     // Closed applications are read-only.
     await http()
       .patch(`/tenant/licence-applications/${first.id}`)
       .set(bearer(s.owner))
-      .send({ vehicleClassCodes: ['B'] })
+      .send({ existingLicence: null })
       .expect(409)
       .expect(({ body: b }) =>
         expect(b.code).toBe('INVALID_APPLICATION_TRANSITION'),
@@ -447,16 +504,22 @@ describe('Licence applications (e2e)', () => {
       ).expect(201)
     ).body.application.id as string;
 
-    const edited = await http()
+    // Classes change through amendments only.
+    await http()
       .patch(`/tenant/licence-applications/${id}`)
       .set(bearer(s.owner))
       .send({ vehicleClassCodes: ['B1', 'B'] })
-      .expect(200);
-    expect(edited.body.application).toMatchObject({
+      .expect(400);
+    const edited = await amendClasses(s.owner, id, {
+      add: ['B1'],
+      withdraw: ['A'],
+    });
+    expect(edited.application).toMatchObject({
       revision: 2,
       vehicleClasses: [
-        { vehicleClass: { code: 'B1' } },
-        { vehicleClass: { code: 'B' } },
+        { vehicleClass: { code: 'A' }, status: 'WITHDRAWN' },
+        { vehicleClass: { code: 'B1' }, status: 'ACTIVE' },
+        { vehicleClass: { code: 'B' }, status: 'ACTIVE' },
       ],
     });
 
@@ -730,7 +793,11 @@ describe('Licence applications (e2e)', () => {
     expect(
       (
         await prisma.tenantAuditLog.findMany({
-          where: { targetType: 'LICENCE_APPLICATION' },
+          where: {
+            targetType: 'LICENCE_APPLICATION',
+            action: { not: { contains: 'PRICE' } },
+            NOT: { action: { contains: 'FINANCIAL' } },
+          },
           orderBy: { createdAt: 'asc' },
         })
       ).map((a) => a.action),
@@ -756,23 +823,14 @@ describe('Licence applications (e2e)', () => {
       .set(bearer(s.owner))
       .send({ codes: ['A1', 'A', 'B1', 'G'] })
       .expect(200);
-    await http()
-      .patch(`/tenant/licence-applications/${id}`)
-      .set(bearer(s.owner))
-      .send({ vehicleClassCodes: ['B'] })
-      .expect(200)
-      .expect(({ body }) =>
-        expect(
-          body.application.vehicleClasses.map(
-            (c: { vehicleClass: { code: string } }) => c.vehicleClass.code,
-          ),
-        ).toEqual(['B']),
-      );
-    await http()
-      .patch(`/tenant/licence-applications/${id}`)
-      .set(bearer(s.owner))
-      .send({ vehicleClassCodes: ['A', 'B'] })
-      .expect(200);
+    const narrowed = await amendClasses(s.owner, id, { withdraw: ['A'] });
+    expect(
+      narrowed.application.vehicleClasses
+        .filter((c: { status: string }) => c.status === 'ACTIVE')
+        .map((c: { vehicleClass: { code: string } }) => c.vehicleClass.code),
+    ).toEqual(['B']);
+    // A withdrawn class comes back on a draft (same row reactivated).
+    await amendClasses(s.owner, id, { add: ['A'] });
     const other = await customer(s.owner, s.mainBranchId, {
       ...NIMAL,
       nicNumber: '199212345678',
@@ -871,9 +929,8 @@ describe('Licence applications (e2e)', () => {
       .expect(({ body }) => expect(body.code).toBe('INVALID_DATE'));
     await patch({ vehicleClassCodes: null }).expect(400);
 
-    // Same licence again, same classes: nothing changes, nothing audited.
+    // Same licence again: nothing changes, nothing audited.
     await patch({
-      vehicleClassCodes: ['A'],
       existingLicence: {
         licenceNumber: 'B1',
         classes: [{ vehicleClassCode: 'b', firstObtainedAt: '2015-01-01' }],
@@ -946,7 +1003,7 @@ describe('Licence applications (e2e)', () => {
       await http()
         .patch(base)
         .set(bearer(token))
-        .send({ vehicleClassCodes: ['B'] })
+        .send({ existingLicence: null })
         .expect(404);
       await http()
         .post(`${base}/refresh-applicant-snapshot`)

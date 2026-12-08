@@ -454,6 +454,11 @@ describe('TenantAuthService', () => {
         'APPLICATIONS_VIEW',
         'APPLICATIONS_MANAGE',
         'APPLICATIONS_ADMIN',
+        'APPLICATION_FINANCE_VIEW',
+        'APPLICATION_PAYMENTS_RECORD',
+        'APPLICATION_PRICE_REVISE',
+        'APPLICATION_PAYMENTS_CORRECT',
+        'APPLICATION_BALANCE_WAIVE',
       ]);
       expect(
         (await service.me(actorOf(clerk, crypto.randomUUID()))).permissions,
@@ -465,6 +470,11 @@ describe('TenantAuthService', () => {
         'CUSTOMERS_MANAGE',
         'APPLICATIONS_VIEW',
         'APPLICATIONS_MANAGE',
+        'APPLICATION_FINANCE_VIEW',
+        'APPLICATION_PAYMENTS_RECORD',
+        'APPLICATION_PRICE_REVISE',
+        'APPLICATION_PAYMENTS_CORRECT',
+        'APPLICATION_BALANCE_WAIVE',
       ]);
     });
   });

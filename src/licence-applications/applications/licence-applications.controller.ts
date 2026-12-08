@@ -31,6 +31,7 @@ import {
   SetDmtApplicationDateDto,
   UpdateLicenceApplicationDto,
 } from './dto/licence-application.dto.js';
+import { statusesFor } from './interfaces/licence-application.repository.js';
 import {
   toApplicationResultResponse,
   toApplicationSummaryResponse,
@@ -61,7 +62,7 @@ export class LicenceApplicationsController {
     const { status, ...rest } = query;
     const { items, total } = await this.applications.list(actor, branch, {
       ...rest,
-      status: status === 'ALL' ? undefined : status,
+      statuses: statusesFor(status),
     });
     return {
       items: items.map(toApplicationSummaryResponse),
@@ -152,7 +153,12 @@ export class LicenceApplicationsController {
     );
   }
 
-  /** Drafts: APPLICATIONS_MANAGE; activated applications: APPLICATIONS_ADMIN. */
+  /**
+   * Drafts: APPLICATIONS_MANAGE; activated applications: APPLICATIONS_ADMIN.
+   * With a balance either way, send expectedFinancialSequence, a
+   * financialDisposition and financialReason (waiving needs
+   * APPLICATION_BALANCE_WAIVE).
+   */
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)
   @RequireTenantPermissions(MANAGE)
@@ -163,7 +169,7 @@ export class LicenceApplicationsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return toApplicationResultResponse(
-      await this.applications.cancel(actor, id, body.reason, meta),
+      await this.applications.cancel(actor, id, body, meta),
     );
   }
 
@@ -177,7 +183,7 @@ export class LicenceApplicationsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return toApplicationResultResponse(
-      await this.applications.abandon(actor, id, body.reason, meta),
+      await this.applications.abandon(actor, id, body, meta),
     );
   }
 }

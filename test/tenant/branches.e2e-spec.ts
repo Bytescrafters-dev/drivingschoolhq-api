@@ -192,6 +192,11 @@ describe('Tenant branches (e2e)', () => {
         'APPLICATIONS_VIEW',
         'APPLICATIONS_MANAGE',
         'APPLICATIONS_ADMIN',
+        'APPLICATION_FINANCE_VIEW',
+        'APPLICATION_PAYMENTS_RECORD',
+        'APPLICATION_PRICE_REVISE',
+        'APPLICATION_PAYMENTS_CORRECT',
+        'APPLICATION_BALANCE_WAIVE',
       ],
     });
     expect(me.body.branches).toEqual([
@@ -347,6 +352,11 @@ describe('Tenant branches (e2e)', () => {
       'CUSTOMERS_MANAGE',
       'APPLICATIONS_VIEW',
       'APPLICATIONS_MANAGE',
+      'APPLICATION_FINANCE_VIEW',
+      'APPLICATION_PAYMENTS_RECORD',
+      'APPLICATION_PRICE_REVISE',
+      'APPLICATION_PAYMENTS_CORRECT',
+      'APPLICATION_BALANCE_WAIVE',
     ]);
     const mine = await http()
       .get('/tenant/branches')

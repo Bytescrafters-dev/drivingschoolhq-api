@@ -27,6 +27,16 @@ export const TenantPermission = {
   APPLICATIONS_MANAGE: 'APPLICATIONS_MANAGE',
   /** Close applications: cancel, abandon (and later reject/finalize). */
   APPLICATIONS_ADMIN: 'APPLICATIONS_ADMIN',
+  /** See an application's package price, payments and financial history. */
+  APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
+  /** Record payments received (including the advance at creation). */
+  APPLICATION_PAYMENTS_RECORD: 'APPLICATION_PAYMENTS_RECORD',
+  /** Change the agreed package price (discount, correction); reason required. */
+  APPLICATION_PRICE_REVISE: 'APPLICATION_PRICE_REVISE',
+  /** Reverse mistaken entries and record refunds; reason required. */
+  APPLICATION_PAYMENTS_CORRECT: 'APPLICATION_PAYMENTS_CORRECT',
+  /** Waive an outstanding balance when closing; reason required. */
+  APPLICATION_BALANCE_WAIVE: 'APPLICATION_BALANCE_WAIVE',
 } as const;
 
 export type TenantPermission =

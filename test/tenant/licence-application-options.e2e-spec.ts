@@ -215,6 +215,23 @@ describe('Licence application types and options (e2e)', () => {
       'MEDICAL_CERTIFICATE',
       'PASSPORT_SIZE_PHOTOGRAPHS',
     ]);
+    // Stage names come from the API (never hard-coded in the frontend).
+    expect(light.body.stageRequirements).toContainEqual(
+      expect.objectContaining({
+        stageType: 'THEORY_TRAINING',
+        label: 'Written test training',
+        kind: 'SCHOOL_ACTIVITY',
+        applicability: 'OPTIONAL',
+      }),
+    );
+    expect(light.body.stageRequirements).toContainEqual(
+      expect.objectContaining({
+        stageType: 'PRACTICAL_TEST',
+        label: 'Practical test',
+        kind: 'OFFICIAL',
+        scope: 'VEHICLE_CLASS',
+      }),
+    );
     // Platform-internal notes never reach schools.
     expect(light.body).not.toHaveProperty('verificationNotes');
     expect(light.body).not.toHaveProperty('changeSummary');

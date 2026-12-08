@@ -348,6 +348,11 @@ describe('Tenant staff management (e2e)', () => {
       'APPLICATIONS_VIEW',
       'APPLICATIONS_MANAGE',
       'APPLICATIONS_ADMIN',
+      'APPLICATION_FINANCE_VIEW',
+      'APPLICATION_PAYMENTS_RECORD',
+      'APPLICATION_PRICE_REVISE',
+      'APPLICATION_PAYMENTS_CORRECT',
+      'APPLICATION_BALANCE_WAIVE',
     ]);
 
     // Moving the clerk from Kandy to Main applies at once.

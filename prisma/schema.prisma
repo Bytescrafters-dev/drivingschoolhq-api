@@ -732,28 +732,32 @@ model TenantUser {
   sessions                     TenantUserSession[]
   auditLogEntries              TenantAuditLog[]
   branchAssignments            TenantUserBranch[]
-  createdBranches              Branch[]                   @relation("BranchCreatedBy")
-  recordedBranchLicences       BranchSchoolLicence[]      @relation("BranchLicenceRecordedBy")
-  instructorProfile            InstructorProfile?         @relation("InstructorProfileUser")
-  createdInstructorProfiles    InstructorProfile[]        @relation("InstructorProfileCreatedBy")
-  recordedInstructorLicences   InstructorLicence[]        @relation("InstructorLicenceRecordedBy")
-  createdVehicles              Vehicle[]                  @relation("VehicleCreatedBy")
-  recordedOdometerReadings     VehicleOdometerReading[]   @relation("OdometerRecordedBy")
-  recordedMaintenance          VehicleMaintenanceRecord[] @relation("MaintenanceRecordedBy")
-  createdVehicleAccesses       BranchVehicleAccess[]      @relation("VehicleAccessCreatedBy")
-  handedOverVehicleAccesses    BranchVehicleAccess[]      @relation("VehicleAccessHandedOverBy")
-  returnedVehicleAccesses      BranchVehicleAccess[]      @relation("VehicleAccessReturnedBy")
-  cancelledVehicleAccesses     BranchVehicleAccess[]      @relation("VehicleAccessCancelledBy")
-  createdRentalOuts            VehicleRentalOut[]         @relation("RentalOutCreatedBy")
-  handedOverRentalOuts         VehicleRentalOut[]         @relation("RentalOutHandedOverBy")
-  returnedRentalOuts           VehicleRentalOut[]         @relation("RentalOutReturnedBy")
-  cancelledRentalOuts          VehicleRentalOut[]         @relation("RentalOutCancelledBy")
-  createdCustomers             Customer[]                 @relation("CustomerCreatedBy")
-  deactivatedCustomers         Customer[]                 @relation("CustomerDeactivatedBy")
-  createdDrivingConditions     CustomerDrivingCondition[] @relation("DrivingConditionCreatedBy")
-  uploadedFiles                StoredFile[]               @relation("StoredFileUploadedBy")
-  createdLicenceApplications   LicenceApplication[]       @relation("LicenceApplicationCreatedBy")
-  finalizedLicenceApplications LicenceApplication[]       @relation("LicenceApplicationFinalizedBy")
+  createdBranches              Branch[]                          @relation("BranchCreatedBy")
+  recordedBranchLicences       BranchSchoolLicence[]             @relation("BranchLicenceRecordedBy")
+  instructorProfile            InstructorProfile?                @relation("InstructorProfileUser")
+  createdInstructorProfiles    InstructorProfile[]               @relation("InstructorProfileCreatedBy")
+  recordedInstructorLicences   InstructorLicence[]               @relation("InstructorLicenceRecordedBy")
+  createdVehicles              Vehicle[]                         @relation("VehicleCreatedBy")
+  recordedOdometerReadings     VehicleOdometerReading[]          @relation("OdometerRecordedBy")
+  recordedMaintenance          VehicleMaintenanceRecord[]        @relation("MaintenanceRecordedBy")
+  createdVehicleAccesses       BranchVehicleAccess[]             @relation("VehicleAccessCreatedBy")
+  handedOverVehicleAccesses    BranchVehicleAccess[]             @relation("VehicleAccessHandedOverBy")
+  returnedVehicleAccesses      BranchVehicleAccess[]             @relation("VehicleAccessReturnedBy")
+  cancelledVehicleAccesses     BranchVehicleAccess[]             @relation("VehicleAccessCancelledBy")
+  createdRentalOuts            VehicleRentalOut[]                @relation("RentalOutCreatedBy")
+  handedOverRentalOuts         VehicleRentalOut[]                @relation("RentalOutHandedOverBy")
+  returnedRentalOuts           VehicleRentalOut[]                @relation("RentalOutReturnedBy")
+  cancelledRentalOuts          VehicleRentalOut[]                @relation("RentalOutCancelledBy")
+  createdCustomers             Customer[]                        @relation("CustomerCreatedBy")
+  deactivatedCustomers         Customer[]                        @relation("CustomerDeactivatedBy")
+  createdDrivingConditions     CustomerDrivingCondition[]        @relation("DrivingConditionCreatedBy")
+  uploadedFiles                StoredFile[]                      @relation("StoredFileUploadedBy")
+  createdLicenceApplications   LicenceApplication[]              @relation("LicenceApplicationCreatedBy")
+  agreedPackagePrices          ApplicationPackagePriceRevision[] @relation("PackagePriceAgreedBy")
+  recordedLedgerEntries        ApplicationLedgerEntry[]          @relation("LedgerEntryRecordedBy")
+  createdClassAmendments       ApplicationClassAmendment[]       @relation("ClassAmendmentCreatedBy")
+  financialClosures            ApplicationFinancialClosure[]     @relation("FinancialClosureClosedBy")
+  finalizedLicenceApplications LicenceApplication[]              @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -858,17 +862,18 @@ model Branch {
   currentLicenceId String?              @unique @db.Uuid
   currentLicence   BranchSchoolLicence? @relation("BranchCurrentLicence", fields: [tenantId, id, currentLicenceId], references: [tenantId, branchId, id], onDelete: Restrict)
 
-  assignments         TenantUserBranch[]
-  defaultForUsers     TenantUser[]          @relation("TenantUserDefaultBranch")
-  auditLogs           TenantAuditLog[]
-  licences            BranchSchoolLicence[] @relation("BranchLicences")
-  offeredClasses      BranchVehicleClass[]
-  homeVehicles        Vehicle[]             @relation("VehicleHomeBranch")
-  vehicleAccesses     BranchVehicleAccess[] @relation("VehicleAccessBranch")
-  lentVehicles        BranchVehicleAccess[] @relation("VehicleAccessLenderBranch")
-  rentalOuts          VehicleRentalOut[]    @relation("RentalOutHomeBranch")
-  registeredCustomers Customer[]            @relation("CustomerRegisteredBranch")
-  licenceApplications LicenceApplication[]  @relation("LicenceApplicationBranch")
+  assignments              TenantUserBranch[]
+  defaultForUsers          TenantUser[]             @relation("TenantUserDefaultBranch")
+  auditLogs                TenantAuditLog[]
+  licences                 BranchSchoolLicence[]    @relation("BranchLicences")
+  offeredClasses           BranchVehicleClass[]
+  homeVehicles             Vehicle[]                @relation("VehicleHomeBranch")
+  vehicleAccesses          BranchVehicleAccess[]    @relation("VehicleAccessBranch")
+  lentVehicles             BranchVehicleAccess[]    @relation("VehicleAccessLenderBranch")
+  rentalOuts               VehicleRentalOut[]       @relation("RentalOutHomeBranch")
+  registeredCustomers      Customer[]               @relation("CustomerRegisteredBranch")
+  licenceApplications      LicenceApplication[]     @relation("LicenceApplicationBranch")
+  applicationLedgerEntries ApplicationLedgerEntry[] @relation("ApplicationLedgerEntryBranch")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1631,9 +1636,10 @@ enum LicenceApplicationStatus {
   ABANDONED
 }
 
+/// WITHDRAWN: removed by a class amendment (the row and its history stay).
 enum ApplicationVehicleClassStatus {
   ACTIVE
-  CANCELLED
+  WITHDRAWN
   COMPLETED
 }
 
@@ -1661,6 +1667,13 @@ model LicenceApplication {
   /// +1 whenever a fact used by reviews changes (stale-review detection).
   revision Int                      @default(1)
 
+  /// +1 for every financial event (price revision, ledger entry, class
+  /// amendment, closure); each event stores its value, giving one order for
+  /// the financial history. Clients send it back as a stale-check token.
+  financialSequence Int     @default(0)
+  /// The client's create request id: a retried create returns this draft.
+  creationRequestId String? @db.Uuid
+
   /// The actual date the application was lodged with the DMT, when known.
   dmtApplicationDate DateTime? @db.Date
   activatedAt        DateTime?
@@ -1678,9 +1691,14 @@ model LicenceApplication {
   applicantSnapshot       ApplicantSnapshot?
   existingLicenceSnapshot ExistingLicenceSnapshot?
   vehicleClasses          ApplicationVehicleClass[]
+  packagePriceRevisions   ApplicationPackagePriceRevision[]
+  ledgerEntries           ApplicationLedgerEntry[]
+  classAmendments         ApplicationClassAmendment[]
+  financialClosure        ApplicationFinancialClosure?
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
+  @@unique([tenantId, creationRequestId])
   @@index([tenantId, branchId, status, createdAt])
   @@index([tenantId, customerId, createdAt])
   @@index([tenantId, applicationTypeVersionId])
@@ -1782,6 +1800,10 @@ model ApplicationVehicleClass {
   vehicleClassId String                        @db.Uuid
   vehicleClass   VehicleClass                  @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
   status         ApplicationVehicleClassStatus @default(ACTIVE)
+  /// Set while WITHDRAWN.
+  withdrawnAt    DateTime?
+
+  amendmentLines ApplicationClassAmendmentLine[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1790,4 +1812,204 @@ model ApplicationVehicleClass {
   @@unique([tenantId, applicationId, id])
   @@index([vehicleClassId])
   @@map("application_vehicle_classes")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — application finances (customer ↔ school, LKR)
+// Append-only (triggers): corrections are new rows, never edits.
+// =============================================================================
+
+enum PackagePriceReason {
+  INITIAL
+  CLASS_AMENDMENT
+  DISCOUNT
+  CORRECTION
+  OTHER
+}
+
+/// Amounts are always positive; the type gives the direction. A REVERSAL
+/// cancels one earlier PAYMENT, REFUND or WAIVER (at most once).
+enum ApplicationLedgerEntryType {
+  PAYMENT
+  REFUND
+  WAIVER
+  REVERSAL
+}
+
+enum ApplicationPaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  OTHER
+}
+
+enum ClassAmendmentAction {
+  ADD
+  WITHDRAW
+}
+
+enum FinancialClosureDisposition {
+  NONE
+  KEEP_RECEIVABLE
+  WAIVE_OUTSTANDING
+  CREDIT_REFUND_PENDING
+}
+
+/// The agreed package TOTAL over time. Revision 1 is the initial agreement;
+/// the latest revision is the current price. Never a payment.
+model ApplicationPackagePriceRevision {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @db.Uuid
+  applicationId  String             @db.Uuid
+  application    LicenceApplication @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  revisionNumber Int
+  /// LicenceApplication.financialSequence when recorded.
+  sequence       Int
+  previousAmount Decimal?           @db.Decimal(12, 2)
+  agreedAmount   Decimal            @db.Decimal(12, 2)
+  reasonCode     PackagePriceReason
+  /// What the package includes, discount details, why it changed.
+  notes          String?
+
+  /// The staff member who agreed (and recorded) the price.
+  agreedByTenantUserId String     @db.Uuid
+  agreedBy             TenantUser @relation("PackagePriceAgreedBy", fields: [tenantId, agreedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  agreedAt             DateTime   @default(now())
+
+  classAmendment ApplicationClassAmendment?
+  closures       ApplicationFinancialClosure[]
+
+  @@unique([applicationId, revisionNumber])
+  @@unique([applicationId, sequence])
+  @@unique([tenantId, applicationId, id])
+  @@index([tenantId, agreedAt])
+  @@index([tenantId, agreedByTenantUserId])
+  @@map("application_package_price_revisions")
+}
+
+/// Money movements and non-cash adjustments of an application.
+model ApplicationLedgerEntry {
+  id            String                     @id @default(uuid()) @db.Uuid
+  tenantId      String                     @db.Uuid
+  applicationId String                     @db.Uuid
+  application   LicenceApplication         @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  /// The application's branch (the collecting branch in V1).
+  branchId      String                     @db.Uuid
+  branch        Branch                     @relation("ApplicationLedgerEntryBranch", fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  sequence      Int
+  type          ApplicationLedgerEntryType
+  amount        Decimal                    @db.Decimal(12, 2)
+
+  reversesEntryId String?                 @db.Uuid
+  reverses        ApplicationLedgerEntry? @relation("LedgerEntryReversal", fields: [tenantId, applicationId, reversesEntryId], references: [tenantId, applicationId, id], onDelete: Restrict)
+  reversedBy      ApplicationLedgerEntry? @relation("LedgerEntryReversal")
+
+  /// PAYMENT and REFUND only.
+  method                 ApplicationPaymentMethod?
+  /// When the money actually changed hands (or the adjustment took effect).
+  occurredAt             DateTime
+  recordedAt             DateTime                  @default(now())
+  recordedByTenantUserId String                    @db.Uuid
+  recordedBy             TenantUser                @relation("LedgerEntryRecordedBy", fields: [tenantId, recordedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  /// "RCPT-000001", PAYMENT only.
+  receiptNumber          String?
+  /// Bank / cheque / card slip reference (never card details).
+  referenceNumber        String?
+  /// Required for REFUND, WAIVER and REVERSAL.
+  reason                 String?
+  notes                  String?
+  /// The client's request id: a retry returns this entry.
+  clientRequestId        String?                   @db.Uuid
+
+  closure ApplicationFinancialClosure?
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, reversesEntryId])
+  @@unique([applicationId, sequence])
+  @@unique([tenantId, receiptNumber])
+  @@unique([tenantId, clientRequestId])
+  @@index([tenantId, branchId, occurredAt])
+  @@index([tenantId, occurredAt])
+  @@index([tenantId, recordedAt])
+  @@index([tenantId, recordedByTenantUserId])
+  @@map("application_ledger_entries")
+}
+
+/// Classes added to or withdrawn from an application, with the confirmed
+/// price: either a linked revision or an explicit "price unchanged".
+model ApplicationClassAmendment {
+  id                      String                           @id @default(uuid()) @db.Uuid
+  tenantId                String                           @db.Uuid
+  applicationId           String                           @db.Uuid
+  application             LicenceApplication               @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  sequence                Int
+  reason                  String
+  customerRequestNotes    String?
+  priceRevisionId         String?                          @db.Uuid
+  priceRevision           ApplicationPackagePriceRevision? @relation(fields: [tenantId, applicationId, priceRevisionId], references: [tenantId, applicationId, id], onDelete: Restrict)
+  priceConfirmedUnchanged Boolean
+
+  createdByTenantUserId String     @db.Uuid
+  createdBy             TenantUser @relation("ClassAmendmentCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt             DateTime   @default(now())
+
+  lines ApplicationClassAmendmentLine[]
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, priceRevisionId])
+  @@unique([applicationId, sequence])
+  @@index([tenantId, createdByTenantUserId])
+  @@map("application_class_amendments")
+}
+
+model ApplicationClassAmendmentLine {
+  tenantId                  String                    @db.Uuid
+  applicationId             String                    @db.Uuid
+  amendmentId               String                    @db.Uuid
+  amendment                 ApplicationClassAmendment @relation(fields: [tenantId, applicationId, amendmentId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_class_amendment_lines_amendment_fkey")
+  applicationVehicleClassId String                    @db.Uuid
+  applicationVehicleClass   ApplicationVehicleClass   @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_class_amendment_lines_class_fkey")
+  action                    ClassAmendmentAction
+
+  @@id([amendmentId, applicationVehicleClassId])
+  @@index([tenantId, applicationId, applicationVehicleClassId])
+  @@map("application_class_amendment_lines")
+}
+
+/// The money position when the application was closed. Never changes:
+/// later payments/refunds move the live balance only.
+model ApplicationFinancialClosure {
+  id                String                           @id @default(uuid()) @db.Uuid
+  tenantId          String                           @db.Uuid
+  applicationId     String                           @db.Uuid
+  application       LicenceApplication               @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  sequence          Int
+  terminalStatus    LicenceApplicationStatus
+  /// Null when no price was ever agreed (pre-pricing drafts).
+  priceRevisionId   String?                          @db.Uuid
+  priceRevision     ApplicationPackagePriceRevision? @relation(fields: [tenantId, applicationId, priceRevisionId], references: [tenantId, applicationId, id], onDelete: Restrict)
+  agreedAmount      Decimal?                         @db.Decimal(12, 2)
+  netCollected      Decimal                          @db.Decimal(12, 2)
+  /// Waived before this closure (the closure's own waiver excluded).
+  waivedBefore      Decimal                          @db.Decimal(12, 2)
+  outstandingBefore Decimal                          @db.Decimal(12, 2)
+  creditBefore      Decimal                          @db.Decimal(12, 2)
+  outstandingAfter  Decimal                          @db.Decimal(12, 2)
+  creditAfter       Decimal                          @db.Decimal(12, 2)
+  disposition       FinancialClosureDisposition
+  waiverEntryId     String?                          @db.Uuid
+  waiverEntry       ApplicationLedgerEntry?          @relation(fields: [tenantId, applicationId, waiverEntryId], references: [tenantId, applicationId, id], onDelete: Restrict)
+  reason            String?
+
+  closedByTenantUserId String     @db.Uuid
+  closedBy             TenantUser @relation("FinancialClosureClosedBy", fields: [tenantId, closedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  closedAt             DateTime   @default(now())
+
+  @@unique([tenantId, applicationId])
+  @@unique([tenantId, applicationId, waiverEntryId])
+  @@unique([applicationId, sequence])
+  @@index([tenantId, closedAt])
+  @@index([tenantId, closedByTenantUserId])
+  @@map("application_financial_closures")
 }

@@ -1,6 +1,8 @@
 # DrivingSchoolHQ — Licence Application Foundation
 
-## Backend implementation brief | Chunk 9 (9A–9E)
+## Backend implementation brief | Chunk 9 (9A–9F)
+
+**Implementation status (reported by the owner):** 9A and 9B are complete. Resume with 9C — Application package pricing, payments and class amendments. The financial feature is integrated immediately after the completed draft-application foundation. Inspect the actual repository before implementing; do not redo completed work or reset existing data.
 
 ## 1. Objective and implementation instructions
 
@@ -8,11 +10,11 @@ Implement the licence application foundation for the Sri Lankan driving-school m
 
 The feature must support global regulatory configuration managed by platform administrators, branch-scoped licence applications for existing customers, application-specific document collection, advisory eligibility rules and acknowledgements, configurable stage applicability, and an application-specific QR identifier for a printable Student Training ID.
 
-- Read the backend repository's `CLAUDE.md`, existing module conventions and the relevant backend-dev skills before making changes.
+- Read the backend repository's `AGENT.md`, `CLAUDE.md` (where present), existing module conventions and the relevant backend-dev skills before making changes.
 - Inspect the implemented customer, branch, global vehicle-class, branch-offered-class, file-storage, entitlement/access, RBAC and audit modules. Reuse their abstractions and naming conventions.
 - Follow the existing NestJS modular-monolith and Prisma/PostgreSQL architecture. Use controller → application/domain service → repository interface/token → repository implementation → Prisma, consistent with the repository.
 - Maintain the platform-admin and tenant operational boundaries. The two Next.js frontends consume backend APIs; this brief concerns backend implementation and API contracts, not frontend implementation.
-- Implement in dependency order (9A–9E). Review migrations, service invariants and tests for each subchunk before moving on. Use the architecture-reviewer agent for substantial schema, tenant-security and workflow changes.
+- Implement in dependency order (9A–9F); resume at 9C after checking the current completed state. Review migrations, service invariants and tests for each subchunk before moving on. Use the architecture-reviewer agent for substantial schema, tenant-security and workflow changes.
 - The entities and endpoint names below are conceptual, not instructions to ignore existing project conventions. Preserve the business invariants even if implementation names differ.
 - Do not implement the full medical, training, examination, permit or licence issuance modules yet. Provide the foundation those modules will consume.
 
@@ -29,6 +31,7 @@ The feature must support global regulatory configuration managed by platform adm
 - Workflow applicability is configurable for existing software-supported stages; no generic no-code workflow engine.
 - Theory training (written-test training) is distinct from the official written test.
 - The printed Student Training ID and QR identify the application, not the customer.
+- Each draft requires an initial agreed package price, staff attribution and optional actual advance; later receipts, price revisions, class amendments and financial closure are auditable and separate from platform billing.
 
 ## 3. Domain overview
 
@@ -51,6 +54,8 @@ Customer ── 1:N ── LicenceApplication ── N:1 ── Branch
                          ├── ApplicationStage[] (shared or class-level)
                          ├── ApplicationDocumentRequirement[] → optional StoredFile
                          ├── ApplicationEligibilityAcknowledgement[]
+                         ├── PackagePriceRevision[] / Payment[] / FinancialAdjustment[]
+                         ├── ClassAmendment[] / FinancialClosure[]
                          └── applicationNumber + scanIdentifier
 ```
 
@@ -318,7 +323,7 @@ createdByUserId, updatedAt
 - Customer may originate from another branch in the tenant. Do not duplicate or change its registered origin. Tenant-wide customer lookup for reuse is permitted only under the existing authorized lookup policy.
 - Application branch is not dynamically derived from the customer. Do not implement ordinary application transfers between branches in this chunk.
 - Generate a human-readable tenant-unique `applicationNumber` using existing business-number conventions (e.g. `LA-2026-000125`). Do not use count()+1; use concurrency-safe sequence/counter or equivalent. Do not use the application number as an authorization credential.
-- Generate the opaque globally unique `scanIdentifier` at draft creation (see 9E).
+- Generate the opaque globally unique `scanIdentifier` at draft creation (see 9F).
 
 ## 13. Overall lifecycle and one-open-application invariant
 
@@ -348,6 +353,7 @@ WHERE status IN ('DRAFT', 'ACTIVE', 'ON_HOLD');
 - Do not expose unrestricted COMPLETED/REJECTED transitions that falsely imply official issuance or exam outcome. Completion criteria and official rejection records will be provided by future modules. If administrative finalization is supported now, record its reason and distinguish it from official DMT outcomes.
 - No automatic reopening of finalized cases in V1; if an explicit audited reopen is introduced, enforce the same unique-open invariant.
 - Failed written/practical attempts in future remain inside the same open application; a failed attempt is not automatically a rejected application.
+- Terminal transitions must also enforce the financial closure rules in the financial requirements in Chunk 9C, including a reason and actor for outstanding balances. Closure is not automatic settlement.
 - Never delete historical applications through normal workflows. Do not use a single `currentStage` field as the workflow authority.
 
 ## 14. Draft creation after Step 2
@@ -355,7 +361,7 @@ WHERE status IN ('DRAFT', 'ACTIVE', 'ON_HOLD');
 Frontend contract:
 
 1. Select existing customer by NIC/passport/customer number/name. If absent, create customer through the existing separate module and return to selection.
-2. Select application type, requested classes, relevant existing licence details. Show applicant summary and applicable guidance.
+2. Select application type, requested classes, relevant existing licence details. Show applicant summary and applicable guidance. Capture the agreed package price, notes, staff attribution and optional advance payment (see financial requirements in Chunk 9C).
 3. Persist DRAFT immediately after Step 2. Then collect documents, upload optional copies and review guidelines against that saved draft.
 4. Review applicant details, required acknowledgements and activate when registration conditions are met. Print ID after activation.
 
@@ -365,7 +371,7 @@ Backend creation transaction should:
 - Validate customer and branch, requested classes and one-open rule.
 - Generate application number and scan identifier.
 - Create `LicenceApplication`, initial `ApplicantSnapshot`, relevant `ExistingLicenceSnapshot`, requested-class records, generated document checklist and stage instances together (as soon as their respective subchunks are integrated).
-- Return the saved draft identifier, state and appropriate next-action data. Incomplete document collection, missing photo and missing advisory acknowledgements are allowed at draft creation.
+- Create the initial package price revision and any actual advance receipt atomically with the draft. Return the saved draft identifier, financial summary, state and appropriate next-action data. Incomplete document collection, missing photo and missing advisory acknowledgements are allowed at draft creation.
 - Consider existing idempotency conventions to make retries after a lost response safe; unique open-case enforcement prevents duplicate cases regardless.
 - Resume uses persisted draft configuration, classes, snapshot and checklist rather than creating another draft.
 
@@ -409,7 +415,7 @@ Create a real child record per requested class (unique application/class combina
 - Preserve class-specific identity for future training, permit coverage, practical-test attempts and issuance. No JSON list as the sole relationship.
 - Permit draft edits only under explicit use cases. For changed class selection, reconcile generated checklist/stages/eligibility review atomically; do not silently delete evidence already collected. Require explicit review/removal if a change would orphan collected evidence. Preserve historical audit.
 - Prefer locking application type and configuration version at draft creation; if staff need a different type, use an explicit audited reconfiguration workflow or cancel and create a new draft. V1 may choose cancel/recreate to avoid complex migrations of existing draft data.
-- After activation, no ordinary changes to requested classes; later class withdrawal/amendment processes require explicit rules and audit.
+- After activation, no ordinary changes to requested classes via generic PATCH. Explicit audited class amendments are now in scope; use the financial requirements in Chunk 9C to preserve history, reconcile requirements and confirm the revised package price.
 
 ## 18. Core query and transition APIs
 
@@ -433,7 +439,238 @@ GET    /tenant/customers/:id/licence-applications
 - Normal list/detail/mutations are branch-scoped. Customer application history returns only authorized applications, not unrestricted cross-branch records. Provide authorized tenant-wide lookup only where explicitly permitted.
 - Activation checks current system invariants, valid snapshot photo, applicable registration acknowledgements and authorized actor. Missing optional uploads or uncollected documents do not prevent activation; unmet advisory guidelines do not prevent activation after review. Do not bypass later official test/permit requirements.
 
-# Chunk 9C — Application stages and eligibility acknowledgements
+# Chunk 9C — Application package pricing, payments and class amendments
+
+## Incremental backend implementation brief — resume here after completed Chunk 9B
+
+### 1. Scope and implementation instructions
+
+- The user reports that implementation through 9B is complete. Inspect the actual repository and current plan; do not reimplement completed features or reset existing data.
+- Extend the existing draft-creation flow after selecting the application type and requested classes. Capture the promised package price, notes, staff attribution and any actual advance payment before saving the draft.
+- Support later instalments, price revisions, class additions/withdrawals, financial closure, and an auditable financial history suitable for future reports.
+- These are tenant driving-school customer finances, not SaaS subscription billing (`TenantInvoice`, `TenantPayment`) or platform revenue. Reuse suitable existing customer-finance infrastructure if present; do not create a parallel ledger blindly.
+- Follow the existing NestJS modular-monolith, repository/DI/Prisma conventions, centralized tenant access, branch context, RBAC, audit and backend-dev skills. Use architecture-reviewer for financial invariants, migrations and concurrency review.
+- The fields and API names here are conceptual; adapt them to actual repository conventions. The product rules and invariants are mandatory unless identified as recommended or deferred.
+- Do not introduce automated payment gateways, full accounting, taxation, formal invoicing, or a configurable package catalogue now. Staff manually record actual payments received. This is an application receivables and collection foundation.
+
+### 2. Domain separation
+
+```text
+LicenceApplication
+  ├── ApplicationVehicleClass[]
+  ├── ApplicationClassAmendment[]
+  │     └── class additions/withdrawals (historical evidence)
+  ├── ApplicationPackagePriceRevision[]
+  ├── ApplicationPayment[]
+  ├── ApplicationFinancialAdjustment[] (waiver/refund/correction, if not in existing ledger)
+  └── ApplicationFinancialClosure[] (or explicit finalization record)
+```
+
+- Application lifecycle and financial settlement are independent. An ACTIVE case can be fully paid; a COMPLETED or ABANDONED case can have an outstanding receivable or refundable credit.
+- The price agreement is not a payment. A price reduction is not a refund. A waiver is not cash received. A recorded receipt is not proof of official DMT eligibility.
+- Maintain an append-only history for financial entries and class amendments. Never reconstruct historical balances from the current package price alone.
+- The application keeps its original branch ownership, customer, application number, scan identifier, configuration version and activation-time applicant snapshot. Financial changes must not create a replacement case or change the QR.
+
+### 3. Draft creation — initial price agreement
+
+Extend the existing Step 2 with:
+
+- `agreedPackagePrice` (required, nonnegative exact LKR amount; zero-price packages are permitted with an explicit reason/notes as a recommended policy).
+- `packageNotes?` (what is included or any commercial agreement/discount details).
+- `agreedByUserId` — normally derived from the authenticated staff actor; optionally allow authorized attribution to a different eligible tenant staff member if the price was promised by that person. Keep the actual `recordedByUserId` independently; never trust a client-supplied actor ID as proof of identity.
+- `agreedAt` (when agreed, default to server time; if backdating is supported, restrict it and retain the true server recording timestamp).
+- Optional advance payment amount, method, actual received date, reference and notes. Zero/no payment means no payment row. Partial and full payment are valid.
+- Do not treat the agreed package price as a regulatory rule or platform-admin configuration. It is a tenant's application-specific commercial agreement.
+- Require explicit confirmation of package amount; never default an absent amount to zero. Use an exact decimal/money representation (e.g. PostgreSQL numeric/Prisma Decimal with two decimal places, or integer minor units if already standard). Never use binary floating point for money; serialize safely in DTOs. LKR only in V1; reject mixed currencies and unsupported precision.
+
+Atomic draft creation: validate all existing customer/branch/class/version/one-open rules, create the draft and required children, create revision 1 of the price agreement, record any advance receipt, and reliably audit. Any failure rolls back the whole operation. Support retry-safe commands using existing idempotency conventions. No advance payment should be recorded twice after a lost response.
+
+Existing drafts created before the migration: do not invent a package price, payment or staff attribution. Represent an uninitialized financial agreement explicitly and provide an authorized initialization action; report affected records and require a recorded agreement before activation under the new policy. Do not retroactively block historical read access or fabricate old receipts.
+
+### 4. Package price revisions
+
+Recommended `ApplicationPackagePriceRevision` fields:
+
+```text
+id, tenantId, applicationId
+revisionNumber, previousRevisionId?
+previousAmount? (null for initial agreement)
+agreedAmount, currency (LKR)
+reasonCode (INITIAL, CLASS_ADDED, CLASS_WITHDRAWN, CLASS_AMENDMENT, DISCOUNT, CORRECTION, OTHER)
+reason/notes?
+classAmendmentId? (explicit link for class changes)
+agreedByUserId, recordedByUserId
+agreedAt, createdAt
+```
+
+- Revision 1 records the original promised total; all later revisions record the new TOTAL price, not the delta alone. Calculate signed difference between old and new amounts for display.
+- Unique revision number per application; allocate it safely under the application lock/optimistic concurrency convention. Never overwrite or delete an old agreement.
+- Support an authorized price-only change with a required reason. Do not require a class change to grant a discount or correct a price.
+- For a class amendment, require explicit confirmation of the new total price or explicit confirmation that the price remains unchanged. Do not automatically calculate the new amount from the number of classes, or infer a pro-rata discount.
+- If price remains unchanged, preserve the amendment and its explicit price confirmation; either link an unchanged revision or store that confirmation on the amendment. Choose one consistent approach.
+- A current-price snapshot on the application is optional for performance; update transactionally with the ledger and never allow independent editing. The latest accepted revision is authoritative.
+- A price reduction below net cash collected creates a refundable credit; do not modify or erase past payments. A price increase increases the balance without recording cash that was not received.
+
+### 5. Recording payments and correcting mistakes
+
+Recommended `ApplicationPayment` fields (or equivalent existing receipt ledger):
+
+```text
+id, tenantId, applicationId, branchId
+amount, currency
+paymentMethod (e.g. CASH, BANK_TRANSFER, CARD, OTHER)
+receivedAt (actual receipt date/time)
+recordedAt (server timestamp), recordedByUserId
+receivedByUserId? (if different, authorized attribution only)
+referenceNumber?, notes?
+receiptNumber? (if existing business-number convention supports it)
+idempotencyKey/command reference (follow project standard)
+```
+
+- Accept any positive amount up to the current amount due for ordinary receipts; no minimum instalment schedule and no required advance. Permit a deliberate excess receipt only through an explicitly authorized credit/overpayment policy, not accidentally. Price reductions can create credits regardless of this policy.
+- Multiple payments can be received on different dates or the same date. Each is an independent transaction. Never record a zero or negative receipt. Never auto-create a payment on package agreement, activation, class change or completion.
+- Staff may record actual payments whenever received, including while DRAFT, ACTIVE or ON_HOLD. Allow authorized collection of an existing receivable after finalization without reopening the operational application (recommended); a fully settled closed case must not accept arbitrary new charges/receipts.
+- Never silently edit/delete a recorded financial transaction. Use an explicit authorized reversal/correction referencing the original entry, with a reason and actor; replacement receipt if needed. Prevent multiple reversals or reversing more than allowed. A correction of an erroneous receipt is not a customer cash refund.
+- For actual money returned to a customer, record a separate REFUND transaction with amount, actual refund date, actor, reason, and reference/notes; link to the original receipt(s) where applicable. Limit refunds to valid refundable credit under the chosen policy and never refund more than net cash held. Do not assume an automatic refund after a discount.
+- In this feature, refunds/waivers/reversals may use a small typed adjustment ledger or reuse existing financial transactions. If implementing a single ledger, distinguish all event types explicitly and enforce their individual invariants. Do not represent price revisions as payments.
+
+### 6. Financial calculations and state
+
+Use exact arithmetic, with consistent signs and correction treatment:
+
+```text
+currentPackagePrice = latest agreed total
+validReceipts = receipts less receipt corrections/reversals
+netCollected = validReceipts - actual refunds (net of refund corrections)
+netWaived = authorized waivers less their reversals, if supported
+netCharge = currentPackagePrice - netWaived
+signedBalance = netCharge - netCollected
+outstanding = max(signedBalance, 0)
+credit = max(-signedBalance, 0)
+```
+
+- Validate that waivers cannot exceed the currently collectible amount; prevent negative net charge and invalid negative net cash. If a later price revision would make a prior waiver inconsistent, require an explicit audited waiver adjustment or reject the revision until resolved. Do not silently reverse a waiver.
+- Return original agreed price, current agreed price, net collections, refunds, waived amount, outstanding and refundable credit as separate fields. Use the same backend calculator for all views and finalization checks.
+- Suggested derived settlement states: `UNPAID`, `PARTIALLY_PAID`, `SETTLED`, `CREDIT_DUE`; optionally expose `HAS_WAIVER` independently and `UNINITIALIZED` for migrated cases. A zero-price agreement is settled without a receipt. A waived amount is not equivalent to a payment; distinguish settlement from paid-in-full.
+- Do not allow frontend clients to submit authoritative `paidAmount`, `balance`, or settlement status. If stored projections are needed, keep them transactional/rebuildable and reconcile against source records.
+
+### 7. Class amendments during the application
+
+This extends the earlier rule that ordinary requested-class edits were restricted to drafts. Add an explicit amendment use case for DRAFT, ACTIVE and ON_HOLD rather than allowing a generic PATCH on active classes.
+
+- Capture the before/after requested-class sets or structured amendment lines, reason, optional customer request notes, agreed price before/after, staff actor, date and links to corresponding package revision. Use an application-scoped immutable `ApplicationClassAmendment` record with add/withdraw actions.
+- Validate tenant and branch, current application lifecycle, expected version, pinned application-type allowed classes, branch current offerings for additions, and duplicate prevention. Keep at least one active requested class; if withdrawing the last one, use explicit case cancellation/abandonment rather than an empty active application.
+- Do not permit arbitrary changes to licence type or pinned regulatory configuration. If an added class requires another application type or an unsupported official process, reject the amendment with an actionable message and require an explicit future reconfiguration/closure workflow. A school commercial amendment does not imply DMT approval.
+- Withdraw a class using explicit status/withdrawal metadata instead of hard-deleting the child record. Preserve its training, attendance, test attempts, permits, document evidence, and other historical references. Do not mark a withdrawn class as passed/completed.
+- Reconcile generated stages and checklist requirements, retaining collected evidence. Invalidate only affected eligibility acknowledgements; preserve their history. For future workflow modules, enforce restrictions for already-issued/completed classes, pending bookings, official submissions and permit coverage. Do not silently grant additional DMT permissions or erase prior official outcomes. If current code lacks required safeguards, reject unsafe amendments until the relevant module supports them.
+- If re-adding a previously withdrawn class is allowed, use an explicit audited reactivation/amendment policy that respects existing unique application/class constraints and previous records. Do not reset historical training/test evidence; if safe lifecycle semantics are not yet available, defer re-add and return a clear error.
+- Price agreement revision/confirmation, amendment, class status changes, stage/document reconciliation, affected review invalidation and audit must commit atomically. A failed amendment must not change the price. A standalone price change may be a separate authorized command.
+- If a printed Student Training ID contains class labels, return updated current active classes on authorized reprint, while preserving prior issuance/print audit and unchanged QR identity. The frozen applicant snapshot is not modified by a commercial/class amendment.
+- No amendments or price changes on finalized applications through normal operations. Corrections after closure require a dedicated privileged audited process; do not reopen the case implicitly.
+
+### 8. Financial closure and outstanding amounts
+
+- Apply the financial check to all terminal lifecycle transitions (`COMPLETED`, `ABANDONED`, `CANCELLED`, `REJECTED`), including drafts being cancelled after receiving an advance. Preserve existing official completion/rejection guards; payment or manager acknowledgement cannot substitute for those guards.
+- Calculate the current financial summary on the backend at the moment of finalization, not from a client-provided balance. When there is an outstanding amount, require a nonblank reason and authenticated finalizing actor. Do not force staff to record a fictional payment to close a case.
+- Recommended disposition choices: `KEEP_RECEIVABLE` (amount remains due and appears in collection reports) or `WAIVE_OUTSTANDING` (authorized waiver record with amount, reason and actor). Default to retaining the receivable; never infer waiver from abandonment or completion.
+- If there is a refundable credit, explicitly record the disposition/reason (e.g. pending refund or refund already recorded in the ledger); do not silently remove the credit or call it business revenue. A later refund can settle a pending credit without reopening the operational case.
+- Record a closure snapshot: terminal status/outcome, current price revision/amount, receipts/refunds/waivers, outstanding and credit before/after closure, disposition, reason, finalizedByUserId, finalizedAt. Preserve this snapshot even if payments/refunds later change the live balance. Reuse existing finalization record if it can hold this metadata; avoid two competing sources of lifecycle status.
+- Waivers, refunds and reversals need distinct permissions (or existing equivalent permission model). Closing with a balance must not automatically grant permission to waive it.
+- Finalization, waiver (if chosen), financial closure snapshot, status transition and audit must be atomic and protected against concurrent receipts/price changes. Stale balance/disposition requests should return a conflict for staff review.
+
+### 9. Financial history / timeline API contract
+
+Provide a unified read model ordered by reliable server-assigned sequence (or deterministic recording timestamp + tie-breaker), with event type, actual/effective date, recording date, actor, source ID, notes/reason, and relevant amount/class changes. A branch-visible application detail can show a financial summary and timeline. Keep sensitive payment details permission-aware. Do not implement a separate writable duplicate ledger just for rendering the timeline.
+
+Example (all amounts LKR):
+
+| Event                                | Package price | Net collected | Outstanding |
+| ------------------------------------ | ------------: | ------------: | ----------: |
+| Initial agreement for A + B          |     25,000.00 |          0.00 |   25,000.00 |
+| Advance received 15,000.00           |     25,000.00 |     15,000.00 |   10,000.00 |
+| A withdrawn; revised total 20,000.00 |     20,000.00 |     15,000.00 |    5,000.00 |
+| Additional payment 2,000.00          |     20,000.00 |     17,000.00 |    3,000.00 |
+| Complete with KEEP_RECEIVABLE        |     20,000.00 |     17,000.00 |    3,000.00 |
+| Later receipt of remaining 3,000.00  |     20,000.00 |     20,000.00 |        0.00 |
+
+Alternative scenario: full receipt of 25,000.00 followed by price reduction to 20,000.00 creates 5,000.00 credit. An actual refund of 5,000.00 leaves net collected 20,000.00 and zero balance. A later addition increasing the agreed total to 30,000.00 (while still open) creates 10,000.00 due without altering old receipts.
+
+Class amendment and price revision should be linked and grouped for UI display, while preserving separate source records. History should show who promised a price, who recorded each payment, who approved a change, and who finalized the case with an unpaid balance.
+
+### 10. Conceptual API use cases
+
+Adapt to existing endpoint conventions and use existing BFF/proxy patterns in future frontend implementation.
+
+```text
+POST   /tenant/licence-applications                         # extend existing draft DTO
+GET    /tenant/licence-applications/:id/financial-summary
+GET    /tenant/licence-applications/:id/financial-history
+POST   /tenant/licence-applications/:id/package-price-revisions
+POST   /tenant/licence-applications/:id/payments
+POST   /tenant/licence-applications/:id/class-amendments
+POST   /tenant/licence-applications/:id/payments/:paymentId/reverse
+POST   /tenant/licence-applications/:id/refunds
+# extend existing terminal transition endpoints with closure disposition/reason
+```
+
+- Use explicit command DTOs, never a generic financial PATCH. Include expected revision/version where needed; derive tenant, actor and authoritative branch from trusted context. Scope nested IDs to the application and tenant.
+- If a separate initialization/waiver endpoint is needed, expose it only to authorized roles. Receipt issuance/print templates and payment gateway integration are separate future features.
+- Return updated financial summary after each financial mutation. Map invalid or concurrent requests to project-standard domain errors, e.g. `APPLICATION_PACKAGE_PRICE_REQUIRED`, `APPLICATION_PRICE_REVISION_CONFLICT`, `INVALID_PAYMENT_AMOUNT`, `PAYMENT_ALREADY_REVERSED`, `APPLICATION_CLASS_AMENDMENT_NOT_ALLOWED`, `APPLICATION_FINANCIAL_CLOSURE_REASON_REQUIRED`, `APPLICATION_FINANCIAL_CLOSURE_STALE`.
+
+### 11. Future reporting foundation
+
+Store facts needed for future financial statistics; do not implement the complete analytics dashboard in this chunk.
+
+- Daily/weekly/monthly cash collections: sum actual valid receipt amounts by `receivedAt`, net actual refunds by their effective dates. Keep gross receipts, refunds, net cash and correction entries distinguishable. Use an explicit correction/restatement policy for backdated corrections; do not mix booking date and recording date silently.
+- Agreed package values and revisions: original/new amounts, signed adjustments and relevant dates. Never sum all full price revisions as sales (double-counting). Distinguish contracted value from cash receipts and recognized accounting revenue; this feature does not define formal revenue recognition.
+- Amount to be collected: sum outstanding positive balances, including finalized cases with retained receivables. Do not net one customer's credit against another customer's outstanding balance.
+- Incomplete payments: list and count cases with positive balances, grouped by application lifecycle/settlement status; expose closed cases with outstanding amounts separately. Zero-price or fully waived cases are not unpaid receivables.
+- Credit/refund liability: sum customer credits independently. Waived amounts: report separately, never as collected cash.
+- Branch attribution: retain application-owning branch and, if cross-branch collection is explicitly supported, the collecting branch separately. V1 should use existing branch authorization, not trust arbitrary branch selection. Grouping by branch/tenant, collection period, payment method and authorized staff should be possible. Use Sri Lanka local business-day boundaries (`Asia/Colombo`) with correct UTC timestamp/date storage.
+- As-of-date reports need historic price revisions, payments, reversals, refunds and waivers, not just present-day balances. Record actual/effective and server recording dates for audit and decide/report the chosen as-of convention consistently. Index common tenant/branch/date/application query paths; do not prematurely build a data warehouse or background aggregation engine.
+
+### 12. Security, transactions and audit
+
+- Every financial read/write must enforce TenantAccess, tenant ownership, branch authorization and appropriate tenant RBAC; platform administrators do not obtain ordinary tenant payment permissions automatically. Instructors scanning Student IDs must not receive financial information unless explicitly authorized.
+- Typical capabilities: finance read, agree/revise price, record payment, amend classes, finalize with outstanding, waive, reverse/refund. Reuse project permission granularity and avoid role-name-only checks.
+- Use consistent lock ordering/application-level serialization or optimistic versioning across receipts, price revisions, amendments, refunds, waivers and finalization. Enforce constraints/unique idempotency in PostgreSQL where practical. Test real concurrent requests and rollback, not only mocks.
+- Index tenant + application + revision sequence, tenant + branch + receivedAt, tenant + application + recordedAt, and original transaction references as appropriate. Use restrict/reference-safe deletion policies. Do not keep transactions open over network calls.
+- Audit all money mutations and financial closure with authenticated actor, timestamp, source IDs, amount change and reason; retain historical actor identity even if staff deactivated. Follow existing audit redaction/access policy. No card details or banking credentials should be stored in receipt metadata.
+
+### 13. Implementation sequence and acceptance tests
+
+Implement incrementally after the existing draft core; inspect the current implementation before changing it.
+
+1. Price agreement/revision model, migration for existing drafts, draft DTO/transaction and optional advance receipt, exact financial calculator.
+2. Payment recording, idempotency, permissions, read summary and history; corrections/refund primitives and tests.
+3. Explicit class amendments and linked price revisions; reconcile affected class/stage/document/review records and preserve evidence.
+4. Extend terminal transitions with outstanding/credit closure policies, waiver support and authorized post-closure collections/refunds.
+5. Reporting-ready indexes and DTOs, audit review, architecture review, tests and updated API documentation. Continue previously planned document/stage/ID work without redoing completed parts.
+
+Acceptance cases:
+
+- [ ] Create a draft for LKR 25,000 with no payment, LKR 15,000 advance, and full LKR 25,000 advance; all produce correct balances and actor metadata. Zero advance creates no receipt; absent price rejected.
+- [ ] Existing draft migration never fabricates amounts or staff; explicit initialization supported and audited.
+- [ ] Partial payments across dates accumulate accurately; duplicate retry does not record twice; unsupported precision/negative/unauthorized receipt rejected.
+- [ ] Price-only changes preserve prior totals, notes and actor; no cash event is created by a price revision.
+- [ ] LKR 25,000 package / LKR 15,000 paid / class withdrawn / LKR 20,000 revised => LKR 5,000 due. Additional class can increase agreed price; unchanged-price amendment also recorded.
+- [ ] Invalid class, unsupported type, last-class withdrawal, unsafe completed/issued class change and cross-tenant/branch amendment rejected; history and snapshot/QR preserved; failure rolls back price and class changes.
+- [ ] Relevant stages/checklists/reviews reconciled; existing evidence never erased; stale acknowledgements handled using current plan.
+- [ ] Full payment then price decrease produces credit; actual refund settles credit; excess/duplicate refund or reversal rejected; no silent deletion.
+- [ ] Terminal transitions with unpaid balance require reason and actor; KEEP_RECEIVABLE keeps amount collectible, WAIVE_OUTSTANDING requires authorization and creates a separate non-cash adjustment. Closed-case payments reduce live balance without modifying closure snapshot or reopening the case.
+- [ ] Closure with pending credit records explicit disposition; missing reason where required rejected; existing official completion guards remain enforced.
+- [ ] Concurrent price updates, payments, refunds, amendments and closure cannot create inconsistent balances or duplicate revisions; stale commands return conflict; atomic rollback tested.
+- [ ] Financial history shows original agreement, payment events, class changes, revisions and closure in consistent order, with correct running financial summaries and source IDs.
+- [ ] Cash reports can distinguish receipts/refunds from price and waiver changes; branch/date grouping and closed receivables can be queried without double counting; Sri Lanka day boundary tested.
+- [ ] Cross-tenant, unauthorized branch, suspended-tenant and role/permission tests pass; existing application and customer tests remain green. Run migration/schema generation, lint, typecheck, build and relevant test suites using repository scripts.
+
+### 14. Out of scope / decisions to verify
+
+- No full accounting system, statutory revenue recognition, taxation, invoices, online payment collection, auto instalment schedules, price catalogue, analytics dashboard or platform billing changes in this increment.
+- Recommended product defaults introduced in this brief: keep receivable unless explicitly waived, support authorized collection/refund after closure, reject accidental excess receipts, allow zero-price agreements only explicitly, and preserve prior class/financial records. Verify with the owner if actual repository policies conflict; report deviations rather than silently changing product rules.
+- No assumptions about DMT permitting class amendments after an official submission, issuance or assessment. Enforce known workflow constraints and preserve audit; defer unsafe cases until official rules and later modules are defined.
+
+# Chunk 9D — Application stages and eligibility acknowledgements
 
 ## 19. ApplicationStage instances
 
@@ -527,7 +764,7 @@ createdAt
 - Later medical, learner permit and test modules will record actual dates/results, class coverage and authoritative decisions and evaluate applicable readiness rules at their own stages. Do not implement those operations now.
 - The applicant's driving conditions may flag special assessment. Applicant-owned/adapted vehicle requirements, actual medical restrictions, special trial handling and DMT determinations belong to later application-specific workflows. Do not universally require an applicant-owned vehicle based only on the customer's condition flag.
 
-# Chunk 9D — Application document collection
+# Chunk 9E — Application document collection
 
 ## 23. Generated checklist
 
@@ -581,7 +818,7 @@ POST  /tenant/licence-applications/:id/eligibility/acknowledgements
 
 All routes validate ownership of nested resources under the authenticated tenant and authorized application branch. Return checklist progress independently of file-upload count. Restrict ordinary modifications of finalized cases; corrections require explicit permissions/policy and audit.
 
-# Chunk 9E — QR and Student Training ID
+# Chunk 9F — QR and Student Training ID
 
 ## 26. Application identifier
 
@@ -679,7 +916,11 @@ Use existing Jest/unit/integration/e2e conventions. Test real DB constraints/con
 - [ ] Existing licence holding period uses original qualifying class date, not renewed card issue date. Missing dates are not invented.
 - [ ] Application list/history/detail are permission- and branch-scoped with pagination/search/filtering.
 
-### 9C — Stages and advisory reviews
+### 9C — Application finances
+
+- [ ] Complete the detailed financial acceptance checklist in Chunk 9C (Section 13 of that subchunk).
+
+### 9D — Stages and advisory reviews
 
 - [ ] Correct shared and class-level stage instances generated; no duplicate instances with nullable class scope.
 - [ ] Add-light written test exempt, theory not required; first-light/first-heavy written test required; add-heavy unresolved conditional remains unresolved.
@@ -690,7 +931,7 @@ Use existing Jest/unit/integration/e2e conventions. Test real DB constraints/con
 - [ ] Relevant data changes invalidate only affected reviews; unrelated changes do not; historic evidence preserved. Stale-review and concurrent activation cases covered.
 - [ ] Failed exam attempts in future are not represented as case rejection; unimplemented stages cannot be falsely completed through generic endpoints.
 
-### 9D — Documents
+### 9E — Documents
 
 - [ ] Generated checklist matches pinned version; optional birth certificate/photos handled correctly; identity alternative represented as one requirement.
 - [ ] Can mark collected without file; file upload does not automatically mark collected; unmark audited.
@@ -698,7 +939,7 @@ Use existing Jest/unit/integration/e2e conventions. Test real DB constraints/con
 - [ ] Missing uploads and outstanding documents do not block school activation. Referenced files remain protected from cleanup.
 - [ ] No customer document library, document verification status or mandatory digital uploads introduced.
 
-### 9E — ID and scan
+### 9F — ID and scan
 
 - [ ] Globally unique random scan identifier generated once per application; another application for same customer has a different identifier.
 - [ ] Print contract uses frozen applicant snapshot photo; draft cannot issue training ID; reprint stable.
@@ -714,15 +955,16 @@ Use existing Jest/unit/integration/e2e conventions. Test real DB constraints/con
 
 ## 33. Implementation sequence and deliverables
 
-| Subchunk | Deliverables                                                                                                                                                                                              |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 9A       | Global type/document catalogue, immutable version publication, class/document/stage/rule configuration, validated seed templates and platform/tenant configuration APIs                                   |
-| 9B       | Branch-scoped application core, existing customer workflow, draft creation, applicant/existing licence snapshots, class records, lifecycle, one-open constraint, identifiers and list/detail/history APIs |
-| 9C       | Generated application stage instances, conditional stage resolution, backend advisory evaluators, individual/bulk acknowledgements and activation review rules                                            |
-| 9D       | Generated application checklist, collected flags, optional single upload and secure file lifecycle                                                                                                        |
-| 9E       | Student Training ID data/QR contract, secure scan/manual lookup foundation                                                                                                                                |
+| Subchunk | Implementation status     | Deliverables                                                                                                                                                                                              |
+| -------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 9A       | Complete (owner-reported) | Global type/document catalogue, immutable version publication, class/document/stage/rule configuration, validated seed templates and platform/tenant configuration APIs                                   |
+| 9B       | Complete (owner-reported) | Branch-scoped application core, existing customer workflow, draft creation, applicant/existing licence snapshots, class records, lifecycle, one-open constraint, identifiers and list/detail/history APIs |
+| 9C       | Next — resume here        | Initial package agreement and advance, payment ledger, price revisions, explicit class amendments, financial closure and reporting foundation (new increment after the completed draft core)              |
+| 9D       | Planned                   | Generated application stage instances, conditional stage resolution, backend advisory evaluators, individual/bulk acknowledgements and activation review rules                                            |
+| 9E       | Planned                   | Generated application checklist, collected flags, optional single upload and secure file lifecycle                                                                                                        |
+| 9F       | Planned                   | Student Training ID data/QR contract, secure scan/manual lookup foundation                                                                                                                                |
 
-- Although delivered incrementally, draft creation must atomically initialize all applicable children once 9C/9D are integrated. Do not expose a supposedly complete activation flow before those required capabilities are available.
+- Although delivered incrementally, draft creation must atomically initialize all applicable children once 9D/9E are integrated. Do not expose a supposedly complete activation flow before those required capabilities are available.
 - Review each subchunk's actual code and migration plan against the existing repository; use existing skills and architecture-reviewer where applicable.
 - Update relevant backend API contracts/docs and tests. Report decisions, deviations and blockers rather than silently substituting new product rules.
 
@@ -736,24 +978,26 @@ Use existing Jest/unit/integration/e2e conventions. Test real DB constraints/con
 - Learner permit issuance/expiry/renewal records and class coverage management.
 - Practical training sessions, instructor/vehicle assignment, individual attendance/feedback, vehicle usage and odometer integration.
 - Practical test attempts, official licence issuance records, detailed issuance/partial completion rules.
-- Supplier/customer accounting, pricing/payment processing, automated notifications, QR credential rotation/revocation management, or unrestricted branch transfer/reopening of applications.
+- Full supplier/customer accounting, online payment processing, formal invoices, taxation/revenue recognition, financial analytics dashboards, automated notifications, QR credential rotation/revocation management, or unrestricted branch transfer/reopening of applications. Manual application package agreements, payments, price revisions, class amendments and financial closure are explicitly in scope under 9C.
 
 ## 35. Expected end state and future sequence
 
 After Chunk 9, a school can find an existing customer, select a configured licence application type and classes, save and resume a draft, record existing-licence details, review and acknowledge guidelines, collect application documents with or without uploading copies, activate the case, and print/scan its application-specific Student Training ID.
+
+The school can also record a promised package price, optional advance and later receipts, amend classes and prices with history, and finalize cases with a recorded financial disposition.
 
 The application remains tied to its immutable regulatory configuration and applicant snapshot. Shared and class-level stage instances establish the foundation for later modules without inventing official outcomes.
 
 Suggested later chunks (revisit sequencing when planning each):
 
 ```text
-6  Medical Assessment / Special Assessment
-7  Written Test Training (Theory Training)
-8  Written Test & Attempts
-9  Learner Permit
-10 Practical Training & Scheduling
-11 Practical Tests & Attempts
-12 Licence Issuance
+10 Medical Assessment / Special Assessment
+11 Written Test Training (Theory Training)
+12 Written Test & Attempts
+13 Learner Permit
+14 Practical Training & Scheduling
+15 Practical Tests & Attempts
+16 Licence Issuance
 ```
 
 Core principle: platform configuration defines what applies; the application preserves the case-specific facts and decisions; future operational modules record what actually happens. Advisory acknowledgement is not official approval, and the QR is not authentication.

@@ -5,6 +5,8 @@ export const TenantSequenceKey = {
   CUSTOMER: 'CUSTOMER',
   /** Licence application numbers (LA-000001), continuous. */
   LICENCE_APPLICATION: 'LICENCE_APPLICATION',
+  /** Payment receipt numbers (RCPT-000001), continuous. */
+  APPLICATION_RECEIPT: 'APPLICATION_RECEIPT',
 } as const;
 
 export type TenantSequenceKey =

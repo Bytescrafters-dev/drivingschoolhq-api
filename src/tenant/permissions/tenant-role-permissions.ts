@@ -12,6 +12,19 @@ const CUSTOMER_DESK = [P.CUSTOMERS_VIEW, P.CUSTOMERS_MANAGE] as const;
 /** Front-office licence-application work (front desk runs it day to day). */
 const APPLICATION_DESK = [P.APPLICATIONS_VIEW, P.APPLICATIONS_MANAGE] as const;
 
+/**
+ * Application money work. Front desk and accountants hold all of it: schools
+ * often run with front desk alone, so accountability comes from required
+ * reasons, the recorded actor and append-only history, not from blocking.
+ */
+const APPLICATION_FINANCE = [
+  P.APPLICATION_FINANCE_VIEW,
+  P.APPLICATION_PAYMENTS_RECORD,
+  P.APPLICATION_PRICE_REVISE,
+  P.APPLICATION_PAYMENTS_CORRECT,
+  P.APPLICATION_BALANCE_WAIVE,
+] as const;
+
 /** Single source of truth for what each tenant role may do. */
 export const TENANT_ROLE_PERMISSIONS: Readonly<
   Record<TenantRole, readonly P[]>
@@ -28,6 +41,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.CUSTOMERS_ADMIN,
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
+    ...APPLICATION_FINANCE,
   ],
   [TenantRole.BRANCH_MANAGER]: [
     P.STAFF_MANAGE,
@@ -39,12 +53,14 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.CUSTOMERS_ADMIN,
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
+    ...APPLICATION_FINANCE,
   ],
   [TenantRole.FRONT_DESK]: [
     P.INSTRUCTORS_VIEW,
     ...VEHICLE_WORK,
     ...CUSTOMER_DESK,
     ...APPLICATION_DESK,
+    ...APPLICATION_FINANCE,
   ],
   [TenantRole.INSTRUCTOR]: [
     P.INSTRUCTORS_VIEW,
@@ -57,6 +73,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...VEHICLE_WORK,
     P.CUSTOMERS_VIEW,
     P.APPLICATIONS_VIEW,
+    ...APPLICATION_FINANCE,
   ],
 };
 

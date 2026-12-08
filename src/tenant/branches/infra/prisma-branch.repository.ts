@@ -130,7 +130,7 @@ export class PrismaBranchRepository implements BranchRepository {
     await this.tx.client.$queryRaw`
       SELECT id FROM branches
       WHERE id = ${branchId}::uuid AND "tenantId" = ${viewer.tenantId}::uuid
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
     return this.findAccessible(viewer, branchId);
   }
 
@@ -240,7 +240,7 @@ export class PrismaBranchRepository implements BranchRepository {
     await this.tx.client.$queryRaw`
       SELECT id FROM branches
       WHERE id = ${branchId}::uuid AND "tenantId" = ${tenantId}::uuid
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
     return this.findById(tenantId, branchId);
   }
 

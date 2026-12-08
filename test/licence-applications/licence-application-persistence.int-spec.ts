@@ -103,8 +103,11 @@ describe('Licence application persistence (real database)', () => {
     return { tenant, actor, branch };
   }
 
+  /** A fresh form submission (new request id) with an agreed price. */
   async function input(customerId: string) {
     return {
+      requestId: crypto.randomUUID(),
+      packagePrice: { amount: '25000' },
       customerId,
       applicationTypeId: await applicationTypeId(prisma, 'FIRST_LIGHT_LICENCE'),
       expectedVersionId: versions.FIRST_LIGHT_LICENCE!,
@@ -115,10 +118,10 @@ describe('Licence application persistence (real database)', () => {
   it('lets exactly one of several concurrent creates open an application for a customer', async () => {
     const { actor, branch } = await school();
     const { customer } = await customers.create(actor, branch, PERSON, META);
-    const body = await input(customer.id);
+    const bodies = await Promise.all([1, 2, 3].map(() => input(customer.id)));
 
     const results = await Promise.allSettled(
-      [1, 2, 3].map(() => applications.create(actor, branch, body, META)),
+      bodies.map((body) => applications.create(actor, branch, body, META)),
     );
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     for (const r of results.filter((r) => r.status === 'rejected')) {

@@ -16,6 +16,34 @@ export const OPEN_STATUSES: readonly LicenceApplicationStatus[] = [
   'ON_HOLD',
 ];
 
+/** Final statuses: the application is read-only. */
+export const CLOSED_STATUSES: readonly LicenceApplicationStatus[] = [
+  'COMPLETED',
+  'REJECTED',
+  'CANCELLED',
+  'ABANDONED',
+];
+
+/** A list filter value: one status, a group, or ALL. */
+export type ApplicationStatusFilter =
+  LicenceApplicationStatus | 'OPEN' | 'CLOSED' | 'ALL';
+
+/** The statuses a filter value stands for (undefined = any). */
+export function statusesFor(
+  filter: ApplicationStatusFilter,
+): LicenceApplicationStatus[] | undefined {
+  switch (filter) {
+    case 'ALL':
+      return undefined;
+    case 'OPEN':
+      return [...OPEN_STATUSES];
+    case 'CLOSED':
+      return [...CLOSED_STATUSES];
+    default:
+      return [filter];
+  }
+}
+
 /** The applicant details frozen for one application. */
 export interface ApplicantSnapshotData {
   lastName: string;
@@ -63,7 +91,15 @@ export interface LockedApplication {
   applicationTypeVersionId: string;
   status: LicenceApplicationStatus;
   revision: number;
+  financialSequence: number;
   dmtApplicationDate: Date | null;
+}
+
+/** A requested class row (lean). */
+export interface ApplicationVehicleClassRow {
+  id: string;
+  vehicleClassId: string;
+  status: ApplicationVehicleClassStatus;
 }
 
 export interface LicenceApplicationDetails {
@@ -73,6 +109,7 @@ export interface LicenceApplicationDetails {
   scanIdentifier: string;
   status: LicenceApplicationStatus;
   revision: number;
+  financialSequence: number;
   dmtApplicationDate: Date | null;
   activatedAt: Date | null;
   finalizedAt: Date | null;
@@ -89,6 +126,7 @@ export interface LicenceApplicationDetails {
     id: string;
     vehicleClass: { id: string; code: string; name: string };
     status: ApplicationVehicleClassStatus;
+    withdrawnAt: Date | null;
   }[];
   applicantSnapshot: ApplicantSnapshotData & {
     capturedAt: Date;
@@ -136,6 +174,8 @@ export interface NewLicenceApplication {
   applicationNumber: string;
   scanIdentifier: string;
   createdByTenantUserId: string;
+  /** The client's request id (idempotent retries). */
+  creationRequestId: string;
   vehicleClassIds: string[];
   snapshot: ApplicantSnapshotData;
   capturedAt: Date;
@@ -146,7 +186,8 @@ export type ApplicationSort = 'createdAt' | 'applicationNumber' | 'name';
 
 export interface ApplicationListFilter {
   branchId: string;
-  status?: LicenceApplicationStatus;
+  /** Any of these statuses; undefined = any status. */
+  statuses?: LicenceApplicationStatus[];
   applicationTypeId?: string;
   vehicleClassCode?: string;
   search?: string;
@@ -180,8 +221,30 @@ export interface LicenceApplicationRepository {
     status: LicenceApplicationStatus;
     branchId: string;
   } | null>;
-  /** Vehicle class ids currently requested (lean, transaction-safe). */
-  vehicleClassIds(tenantId: string, applicationId: string): Promise<string[]>;
+  /** The application a create request id made, if any (lean). */
+  findByCreationRequest(
+    tenantId: string,
+    creationRequestId: string,
+  ): Promise<{ id: string; customerId: string } | null>;
+  /** Every requested class row, withdrawn included (lean). */
+  listVehicleClasses(
+    tenantId: string,
+    applicationId: string,
+  ): Promise<ApplicationVehicleClassRow[]>;
+  /** New ACTIVE class rows; returns their ids keyed by vehicle class id. */
+  addVehicleClasses(
+    tenantId: string,
+    applicationId: string,
+    vehicleClassIds: string[],
+  ): Promise<Map<string, string>>;
+  /** ACTIVE ⇄ WITHDRAWN (withdrawnAt set or cleared). Rows are never deleted. */
+  setVehicleClassStatus(
+    tenantId: string,
+    applicationId: string,
+    ids: string[],
+    status: 'ACTIVE' | 'WITHDRAWN',
+    at: Date,
+  ): Promise<void>;
   /** The recorded existing licence (lean: one relation). */
   findExistingLicence(
     tenantId: string,
@@ -192,11 +255,6 @@ export interface LicenceApplicationRepository {
     tenantId: string,
     applicationId: string,
   ): Promise<ApplicantSnapshotData | null>;
-  replaceVehicleClasses(
-    tenantId: string,
-    applicationId: string,
-    vehicleClassIds: string[],
-  ): Promise<void>;
   replaceExistingLicence(
     tenantId: string,
     applicationId: string,

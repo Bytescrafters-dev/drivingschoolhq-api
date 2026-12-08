@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDefined,
   IsIn,
   IsInt,
   IsOptional,
@@ -16,10 +17,20 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { LicenceApplicationStatus } from '../../../generated/prisma/enums.js';
+import {
+  FinancialClosureDisposition,
+  LicenceApplicationStatus,
+} from '../../../generated/prisma/enums.js';
+import {
+  AdvancePaymentDto,
+  PackagePriceDto,
+} from '../../finances/dto/application-finance.dto.js';
 import { ISO_DATE_PATTERN } from '../../../common/time/calendar-date.js';
 import { Trim } from '../../../common/validation/validation-pipe.js';
-import type { ApplicationSort } from '../interfaces/licence-application.repository.js';
+import type {
+  ApplicationSort,
+  ApplicationStatusFilter,
+} from '../interfaces/licence-application.repository.js';
 
 const DATE_MESSAGE = 'must be a calendar date (YYYY-MM-DD)';
 
@@ -62,6 +73,10 @@ export class ExistingLicenceDto {
 }
 
 export class CreateLicenceApplicationDto {
+  /** A fresh UUID per form; resend the same one when retrying. */
+  @IsUUID()
+  requestId!: string;
+
   @IsUUID()
   customerId!: string;
 
@@ -83,18 +98,22 @@ export class CreateLicenceApplicationDto {
   @ValidateNested()
   @Type(() => ExistingLicenceDto)
   existingLicence?: ExistingLicenceDto | null;
+
+  /** Required: the draft is saved only with its agreed price. */
+  @IsDefined({ message: 'packagePrice is required' })
+  @ValidateNested()
+  @Type(() => PackagePriceDto)
+  packagePrice!: PackagePriceDto;
+
+  /** Money received now; omit when nothing was paid. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AdvancePaymentDto)
+  advancePayment?: AdvancePaymentDto | null;
 }
 
+/** Classes change through POST …/:id/class-amendments. */
 export class UpdateLicenceApplicationDto {
-  /** Omit to keep the classes; null is rejected. */
-  @ValidateIf((_, value) => value !== undefined)
-  @IsArray()
-  @ArrayMinSize(1)
-  @ArrayMaxSize(20)
-  @IsString({ each: true })
-  @Length(1, 10, { each: true })
-  vehicleClassCodes?: string[];
-
   /** null removes the recorded existing licence. */
   @IsOptional()
   @ValidateNested()
@@ -114,12 +133,32 @@ export class CloseLicenceApplicationDto {
   @IsString()
   @Length(1, 500)
   reason!: string;
+
+  /**
+   * GET …/financial-summary → financialSequence. Required when anything is
+   * outstanding or owed back.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expectedFinancialSequence?: number;
+
+  @IsOptional()
+  @IsIn(Object.values(FinancialClosureDisposition))
+  financialDisposition?: FinancialClosureDisposition;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(500)
+  financialReason?: string;
 }
 
 export class ListLicenceApplicationsQuery {
+  /** One status, OPEN (draft/active/on hold), CLOSED (final) or ALL. */
   @IsOptional()
-  @IsIn([...Object.values(LicenceApplicationStatus), 'ALL'])
-  status: LicenceApplicationStatus | 'ALL' = 'ALL';
+  @IsIn([...Object.values(LicenceApplicationStatus), 'OPEN', 'CLOSED', 'ALL'])
+  status: ApplicationStatusFilter = 'ALL';
 
   @IsOptional()
   @IsUUID()

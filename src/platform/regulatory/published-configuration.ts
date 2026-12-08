@@ -1,3 +1,4 @@
+import { STAGE_CATALOG } from './domain/stage-catalog.js';
 import type {
   ClassRef,
   VersionDetails,
@@ -34,6 +35,9 @@ export interface PublishedConfiguration {
     stageType: VersionDetails['stageRequirements'][number]['stageType'];
     scope: VersionDetails['stageRequirements'][number]['scope'];
     applicability: VersionDetails['stageRequirements'][number]['applicability'];
+    /** Display name from the software's stage catalogue. */
+    label: string;
+    kind: 'OFFICIAL' | 'SCHOOL_ACTIVITY';
     instructions: string | null;
     sortOrder: number;
   }[];
@@ -77,6 +81,8 @@ export function toPublishedConfiguration(
       stageType: s.stageType,
       scope: s.scope,
       applicability: s.applicability,
+      label: STAGE_CATALOG[s.stageType].label,
+      kind: STAGE_CATALOG[s.stageType].kind,
       instructions: s.instructions,
       sortOrder: s.sortOrder,
     })),

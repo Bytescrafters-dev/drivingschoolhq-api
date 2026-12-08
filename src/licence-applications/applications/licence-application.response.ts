@@ -1,4 +1,5 @@
 import { toIsoDate } from '../../common/time/calendar-date.js';
+import { toFinancialViewResponse } from '../finances/application-finance.response.js';
 import type {
   LicenceApplicationDetails,
   LicenceApplicationSummary,
@@ -53,6 +54,10 @@ export function toApplicationResultResponse(result: ApplicationResult) {
   return {
     application: toApplicationResponse(result.application),
     warnings: result.warnings,
+    // Omitted for actors without APPLICATION_FINANCE_VIEW (e.g. instructors).
+    ...(result.finances
+      ? { financialSummary: toFinancialViewResponse(result.finances) }
+      : {}),
   };
 }
 

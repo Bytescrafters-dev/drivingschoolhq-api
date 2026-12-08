@@ -12,6 +12,7 @@ import {
   type ApplicantSnapshotData,
   type ApplicationListFilter,
   type ApplicationSort,
+  type ApplicationVehicleClassRow,
   type ExistingLicenceData,
   type LicenceApplicationDetails,
   type LicenceApplicationRepository,
@@ -22,6 +23,13 @@ import {
 } from '../interfaces/licence-application.repository.js';
 
 const ONE_OPEN_INDEX = 'licence_applications_one_open_per_customer_key';
+const CREATION_REQUEST_INDEX =
+  'licence_applications_tenantId_creationRequestId_key';
+
+/** Classes that still count (lists, filters, warnings). */
+const NOT_WITHDRAWN = {
+  status: { not: ApplicationVehicleClassStatus.WITHDRAWN },
+} as const;
 
 const PERSON = { select: { id: true, fullName: true } } as const;
 const CLASS = { select: { id: true, code: true, name: true } } as const;
@@ -57,6 +65,7 @@ const DETAILS_SELECT = {
   scanIdentifier: true,
   status: true,
   revision: true,
+  financialSequence: true,
   dmtApplicationDate: true,
   activatedAt: true,
   finalizedAt: true,
@@ -72,7 +81,7 @@ const DETAILS_SELECT = {
     },
   },
   vehicleClasses: {
-    select: { id: true, status: true, vehicleClass: CLASS },
+    select: { id: true, status: true, withdrawnAt: true, vehicleClass: CLASS },
     orderBy: { vehicleClass: { sortOrder: 'asc' } },
   },
   applicantSnapshot: {
@@ -118,6 +127,7 @@ const SUMMARY_SELECT = {
     },
   },
   vehicleClasses: {
+    where: NOT_WITHDRAWN,
     select: { vehicleClass: { select: { code: true } } },
     orderBy: { vehicleClass: { sortOrder: 'asc' } },
   },
@@ -212,18 +222,24 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
             applicationNumber: input.applicationNumber,
             scanIdentifier: input.scanIdentifier,
             createdByTenantUserId: input.createdByTenantUserId,
+            creationRequestId: input.creationRequestId,
           },
           select: { id: true },
         })
       ).id;
     } catch (error) {
-      if (violatedUniqueIndex(error, [ONE_OPEN_INDEX]) === ONE_OPEN_INDEX) {
+      const index = violatedUniqueIndex(error, [
+        ONE_OPEN_INDEX,
+        CREATION_REQUEST_INDEX,
+      ]);
+      if (index === ONE_OPEN_INDEX) {
         throw new AppError(
           'CONFLICT',
           'CUSTOMER_HAS_OPEN_APPLICATION',
           'This customer already has an open licence application',
         );
       }
+      if (index === CREATION_REQUEST_INDEX) throw requestIdReused();
       throw error;
     }
     await client.applicantSnapshot.create({
@@ -235,7 +251,7 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
       },
       select: { id: true },
     });
-    await this.replaceVehicleClasses(tenantId, id, input.vehicleClassIds);
+    await this.addVehicleClasses(tenantId, id, input.vehicleClassIds);
     if (input.existingLicence) {
       await this.replaceExistingLicence(tenantId, id, input.existingLicence);
     }
@@ -269,7 +285,7 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     const rows = await this.tx.client.$queryRaw<LockedApplication[]>`
       SELECT id, "tenantId", "branchId", "customerId",
              "applicationTypeVersionId", status::text AS status, revision,
-             "dmtApplicationDate"
+             "financialSequence", "dmtApplicationDate"
       FROM licence_applications
       WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
       FOR UPDATE`;
@@ -292,15 +308,52 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     });
   }
 
-  async vehicleClassIds(
+  findByCreationRequest(tenantId: string, creationRequestId: string) {
+    return this.tx.client.licenceApplication.findFirst({
+      where: { tenantId, creationRequestId },
+      select: { id: true, customerId: true },
+    });
+  }
+
+  listVehicleClasses(
     tenantId: string,
     applicationId: string,
-  ): Promise<string[]> {
-    const rows = await this.tx.client.applicationVehicleClass.findMany({
+  ): Promise<ApplicationVehicleClassRow[]> {
+    return this.tx.client.applicationVehicleClass.findMany({
       where: { tenantId, applicationId },
-      select: { vehicleClassId: true },
+      select: { id: true, vehicleClassId: true, status: true },
     });
-    return rows.map((r) => r.vehicleClassId);
+  }
+
+  async addVehicleClasses(
+    tenantId: string,
+    applicationId: string,
+    vehicleClassIds: string[],
+  ): Promise<Map<string, string>> {
+    const created =
+      await this.tx.client.applicationVehicleClass.createManyAndReturn({
+        data: vehicleClassIds.map((vehicleClassId) => ({
+          tenantId,
+          applicationId,
+          vehicleClassId,
+          status: ApplicationVehicleClassStatus.ACTIVE,
+        })),
+        select: { id: true, vehicleClassId: true },
+      });
+    return new Map(created.map((c) => [c.vehicleClassId, c.id]));
+  }
+
+  async setVehicleClassStatus(
+    tenantId: string,
+    applicationId: string,
+    ids: string[],
+    status: 'ACTIVE' | 'WITHDRAWN',
+    at: Date,
+  ): Promise<void> {
+    await this.tx.client.applicationVehicleClass.updateMany({
+      where: { tenantId, applicationId, id: { in: ids } },
+      data: { status, withdrawnAt: status === 'WITHDRAWN' ? at : null },
+    });
   }
 
   async findExistingLicence(
@@ -327,34 +380,6 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
       where: { tenantId, applicationId },
       select: SNAPSHOT_SELECT,
     });
-  }
-
-  async replaceVehicleClasses(
-    tenantId: string,
-    applicationId: string,
-    vehicleClassIds: string[],
-  ): Promise<void> {
-    const client = this.tx.client;
-    // Drafts only: nothing references requested classes yet.
-    await client.applicationVehicleClass.deleteMany({
-      where: {
-        tenantId,
-        applicationId,
-        vehicleClassId: { notIn: vehicleClassIds },
-      },
-    });
-    const kept = await this.vehicleClassIds(tenantId, applicationId);
-    const added = vehicleClassIds.filter((id) => !kept.includes(id));
-    if (added.length > 0) {
-      await client.applicationVehicleClass.createMany({
-        data: added.map((vehicleClassId) => ({
-          tenantId,
-          applicationId,
-          vehicleClassId,
-          status: ApplicationVehicleClassStatus.ACTIVE,
-        })),
-      });
-    }
   }
 
   async replaceExistingLicence(
@@ -444,7 +469,7 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
       tenantId,
       branchId: filter.branchId,
       AND: [
-        ...(filter.status ? [{ status: filter.status }] : []),
+        ...(filter.statuses ? [{ status: { in: filter.statuses } }] : []),
         ...(filter.applicationTypeId
           ? [
               {
@@ -459,6 +484,7 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
               {
                 vehicleClasses: {
                   some: {
+                    ...NOT_WITHDRAWN,
                     vehicleClass: { is: { code: filter.vehicleClassCode } },
                   },
                 },
@@ -491,4 +517,12 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     });
     return rows.map(toSummary);
   }
+}
+
+function requestIdReused(): AppError {
+  return new AppError(
+    'CONFLICT',
+    'REQUEST_ID_REUSED',
+    'This request id was already used for a different request',
+  );
 }

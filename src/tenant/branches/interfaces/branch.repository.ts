@@ -72,7 +72,12 @@ export interface BranchRepository {
     viewer: BranchViewer,
     branchId: string,
   ): Promise<Branch | null>;
-  /** Locks the branch row (FOR UPDATE) if the viewer may see it. */
+  /**
+   * Locks the branch row if the viewer may see it. FOR NO KEY UPDATE:
+   * branch-level changes still serialise with each other, but inserts that
+   * only reference the branch (FK key-share: ledger entries, customers…)
+   * aren't blocked, which would otherwise deadlock with their own locks.
+   */
   lockAccessible(
     viewer: BranchViewer,
     branchId: string,
@@ -104,7 +109,8 @@ export interface BranchRepository {
     branchId: string,
   ): Promise<number>;
   /**
-   * Locks any branch of the tenant (FOR UPDATE), without an access check:
+   * Locks any branch of the tenant (FOR NO KEY UPDATE, as lockAccessible),
+   * without an access check:
    * for cross-branch actions (a loan to a branch the actor doesn't work in).
    */
   lockById(tenantId: string, branchId: string): Promise<Branch | null>;

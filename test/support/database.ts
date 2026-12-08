@@ -54,6 +54,9 @@ export async function resetDatabase(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(
     `TRUNCATE
        tenant_audit_logs, tenant_user_sessions, tenant_user_branches,
+       application_financial_closures, application_class_amendment_lines,
+       application_class_amendments, application_ledger_entries,
+       application_package_price_revisions,
        existing_licence_classes, existing_licence_snapshots,
        application_vehicle_classes, applicant_snapshots, licence_applications,
        customer_driving_conditions, customers, tenant_sequences, stored_files,

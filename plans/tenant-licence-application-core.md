@@ -6,8 +6,10 @@
 - **§1–§3, Chunk 9A:** the configuration a school reads before opening an application.
 - **§4–§8, Chunk 9B:** drafts, the applicant snapshot, existing licence details, the list, the
   detail view, the customer history and cancelling.
-- **Later chunks:** activation, hold/resume, stages, guideline reviews (9C) and the document
-  checklist (9D) will extend this or get their own documents.
+- **Chunk 9C (finances):** the package price at Step 2, payments and class amendments, in
+  `plans/tenant-licence-application-finances.md`; the changes it makes here are marked "(9C)".
+- **Later chunks:** activation, hold/resume, stages, guideline reviews (9D), the document
+  checklist (9E) and the Student Training ID (9F) will extend this or get their own documents.
 
 Backend: `src/licence-applications/`. Global configuration is managed by platform admins (see
 `platform-regulatory-configuration.md`); schools can only read the **published** configuration.
@@ -27,7 +29,7 @@ Application type        e.g. "First Light Vehicle Licence" (FIRST_LIGHT_LICENCE)
   change it.
 - **Guidelines are advisory.** The eligibility guidelines (age, height, holding periods, …) help
   staff review an applicant. They never block registration with the school; staff acknowledge them
-  (9C). They are **not** DMT decisions.
+  (9D). They are **not** DMT decisions.
 - **Classes need two conditions.** A class can be requested only if the version allows it **and**
   the working branch currently offers it: the branch profile has a licence and the class is
   switched on.
@@ -37,7 +39,7 @@ Application type        e.g. "First Light Vehicle Licence" (FIRST_LIGHT_LICENCE)
 | Permission | Roles | Allows |
 |---|---|---|
 | `APPLICATIONS_VIEW` | all roles | see application types (and, from 9B, applications) |
-| `APPLICATIONS_MANAGE` | OWNER, ADMIN, BRANCH_MANAGER, FRONT_DESK | open the creation form; from 9B/9C: drafts, documents, guideline reviews, activation, hold/resume |
+| `APPLICATIONS_MANAGE` | OWNER, ADMIN, BRANCH_MANAGER, FRONT_DESK | open the creation form; drafts and class amendments; later documents, guideline reviews, activation, hold/resume (9D/9E) |
 | `APPLICATIONS_ADMIN` | OWNER, ADMIN, BRANCH_MANAGER | cancel and abandon applications (from 9B) |
 
 The permissions come from `GET /tenant/auth/me` → `user.permissions`.
@@ -101,7 +103,7 @@ The permissions come from `GET /tenant/auth/me` → `user.permissions`.
     }
   ],
   "stageRequirements": [
-    { "id": "…", "stageType": "WRITTEN_TEST", "scope": "APPLICATION", "applicability": "REQUIRED", "instructions": null, "sortOrder": 3 }
+    { "id": "…", "stageType": "WRITTEN_TEST", "scope": "APPLICATION", "applicability": "REQUIRED", "label": "Written test", "kind": "OFFICIAL", "instructions": null, "sortOrder": 3 }
   ],
   "eligibilityRules": [
     {
@@ -129,8 +131,8 @@ The permissions come from `GET /tenant/auth/me` → `user.permissions`.
 | `vehicleClasses` | Every class the version allows, in DMT order, each with `available` and `unavailableReason`. Show unavailable classes disabled. |
 | `collectsExistingLicence` | When true, the form asks for the applicant's existing licence (licence number, card issue/expiry dates, and each held class with the date it was **first obtained**). |
 | `documentRequirements` | The checklist that will be generated for the application (9D). Display the `label` (part of the published version; it never changes). `isRequired: false` items are optional. Required documents can still be collected after activation. |
-| `stageRequirements` | For display ("This application includes: Medical assessment, Written test, …"). Show EXEMPT stages as "Not needed". CONDITIONAL means staff confirm with the DMT later (9C). Practical training/test (`scope: VEHICLE_CLASS`) happen per class. |
-| `eligibilityRules` | Guidance to show at Step 2. `vehicleClasses` empty = applies to every class; otherwise only when one of those classes is selected. Evaluation and acknowledgement come in 9C. |
+| `stageRequirements` | For display ("This application includes: Medical assessment, Written test, …"). **Show `label`**: don't hard-code stage names. `kind` is `OFFICIAL` (a DMT step) or `SCHOOL_ACTIVITY` (training the school offers). Show EXEMPT stages as "Not needed". CONDITIONAL means staff confirm with the DMT later (9D). Practical training/test (`scope: VEHICLE_CLASS`) happen per class. |
+| `eligibilityRules` | Guidance to show at Step 2. `vehicleClasses` empty = applies to every class; otherwise only when one of those classes is selected. Evaluation and acknowledgement come in 9D. |
 
 #### Class unavailability reasons
 
@@ -184,8 +186,8 @@ Customer (person, school-wide)
 | Status | Meaning | Open? |
 |---|---|---|
 | `DRAFT` | Saved registration, still being completed | yes |
-| `ACTIVE` | Activated school case (from 9C) | yes |
-| `ON_HOLD` | Paused (from 9C) | yes |
+| `ACTIVE` | Activated school case (from 9D) | yes |
+| `ON_HOLD` | Paused (from 9D) | yes |
 | `COMPLETED` / `REJECTED` | Final (future modules) | no |
 | `CANCELLED` | Closed: cancelled | no |
 | `ABANDONED` | Closed: the applicant stopped coming | no |
@@ -203,7 +205,7 @@ Customer (person, school-wide)
 - **Doesn't follow the customer:** later customer edits don't change it.
 - **`applicantSnapshot.customerChangedSince: true`** means the customer record changed after
   capture. While DRAFT, show a "Refresh from customer" button.
-- **Activation (9C) locks it for good.**
+- **Activation (9D) locks it for good.**
 
 ### 4.2 Which branch an application uses
 
@@ -244,10 +246,13 @@ Suspended schools: reads work, every change returns `403 TENANT_SUSPENDED`.
 
 ```json
 {
+  "requestId": "<a UUID generated when the form opens>",
   "customerId": "…",
   "applicationTypeId": "…",
   "expectedVersionId": "<options.id from §2.2>",
   "vehicleClassCodes": ["A", "B"],
+  "packagePrice": { "amount": "25000.00", "notes": "A + B, 20 lessons" },
+  "advancePayment": { "amount": "15000", "method": "CASH", "referenceNumber": null },
   "existingLicence": {
     "licenceNumber": "B7654321",
     "currentCardIssuedAt": "2024-02-01",
@@ -263,7 +268,15 @@ Suspended schools: reads work, every change returns `403 TENANT_SUSPENDED`.
 - Dates are `YYYY-MM-DD`.
 - `firstObtainedAt` is when the class was **first** obtained, not the current card's issue date.
 
-**`201`** returns `{ application: Application, warnings: Warning[] }` (§6).
+**Package price (9C): required.** After the type and classes, Step 2 asks for the agreed package
+price and, optionally, an advance actually received. The draft is saved only together with them.
+See `plans/tenant-licence-application-finances.md` §3 for the fields and rules.
+
+**`requestId`:** generate a UUID when the form opens and send the same one if you retry after a
+network error: the retry returns the draft already saved (and never records the advance twice).
+A new form needs a new UUID.
+
+**`201`** returns `{ application: Application, warnings: Warning[], financialSummary? }` (§6).
 
 **Warnings never block.** For now: `REQUESTED_CLASS_ALREADY_HELD`, when a requested class appears
 in the recorded existing licence. Show it as a yellow notice.
@@ -284,6 +297,10 @@ in the recorded existing licence. Show it as a yellow notice.
 | 400 | `INVALID_EXISTING_LICENCE` | a future issue or first-obtained date, expiry before issue, a class listed twice, a class before the date of birth |
 | 400 | `UNKNOWN_VEHICLE_CLASS` | a held class code doesn't exist |
 | 409 | `CUSTOMER_HAS_OPEN_APPLICATION` | see below |
+| 400 | `APPLICATION_PACKAGE_PRICE_REQUIRED`, `PACKAGE_NOTES_REQUIRED_FOR_ZERO_PRICE`, `INVALID_AMOUNT`, `INVALID_PAYMENT_AMOUNT` | price / advance problems (finances doc §3) |
+| 409 | `PAYMENT_EXCEEDS_OUTSTANDING` | the advance is more than the price |
+| 403 | `TENANT_PERMISSION_DENIED` | an advance without `APPLICATION_PAYMENTS_RECORD` |
+| 409 | `REQUEST_ID_REUSED` | the `requestId` was used for another customer: generate a new one |
 
 **`CUSTOMER_HAS_OPEN_APPLICATION`:**
 - **The user can access that application's branch:** the error carries
@@ -297,7 +314,7 @@ in the recorded existing licence. Show it as a yellow notice.
 
 | Parameter | Values | Default |
 |---|---|---|
-| `status` | a status, or `ALL` | `ALL` |
+| `status` | one status, `OPEN` (DRAFT + ACTIVE + ON_HOLD), `CLOSED` (COMPLETED + REJECTED + CANCELLED + ABANDONED) or `ALL` | `ALL` |
 | `search` | ≥ 2 characters; application number (`LA000012` works too), customer number, applicant name, NIC or passport prefix | |
 | `sort` | `createdAt` (newest first), `applicationNumber`, `name` | `createdAt` |
 | `pageSize` | ≤ 100 | 20 |
@@ -336,15 +353,15 @@ Names and identity come from the **snapshot**, not the live customer.
 `PATCH /tenant/licence-applications/:id` (DRAFT only):
 
 ```json
-{ "vehicleClassCodes": ["B1", "B"], "existingLicence": { … } }
+{ "existingLicence": { … } }
 ```
 
-- **Fields:** send only what changes. `existingLicence: null` removes the recorded licence;
-  `vehicleClassCodes` can't be `null`.
+- **Fields:** `existingLicence: null` removes the recorded licence.
+- **Classes are not edited here (9C).** Adding or withdrawing classes, drafts included, goes
+  through `POST …/:id/class-amendments`, which also confirms the package price (finances doc §6).
+  Sending `vehicleClassCodes` to PATCH returns `400`.
 - **No-op edits:** sending the same values changes nothing (no revision bump, no audit entry).
 - **The type can't change:** to use another type, cancel the draft and create a new one.
-- **Classes:** classes already on the draft stay valid even if the branch stops offering them;
-  newly added classes must be offered.
 - **Errors:** as for create, plus `409 INVALID_APPLICATION_TRANSITION` (not a DRAFT).
 
 ### 5.5 Refresh the applicant snapshot
@@ -363,7 +380,7 @@ Names and identity come from the **snapshot**, not the live customer.
 - **What it is:** the date the application was actually lodged with the DMT. Never in the future
   (`400 DMT_APPLICATION_DATE_IN_FUTURE`); it may be before the school registration. An impossible
   date (e.g. `2026-02-30`) returns `400 INVALID_DATE`.
-- **Label it** "Date lodged with DMT (if known)". It feeds the DMT-date guidelines in 9C, e.g. the
+- **Label it** "Date lodged with DMT (if known)". It feeds the DMT-date guidelines in 9D, e.g. the
   24-month holding rule.
 
 ### 5.7 Cancel / abandon
@@ -378,6 +395,9 @@ Names and identity come from the **snapshot**, not the live customer.
   customer's open slot.
 - **Errors:** `409 INVALID_APPLICATION_TRANSITION` (already closed); `400 REASON_REQUIRED` /
   `VALIDATION_FAILED`.
+- **Money (9C):** when anything is outstanding or owed back, the body also needs
+  `expectedFinancialSequence`, `financialDisposition` and `financialReason`. See the finances doc
+  §7 for the close dialog.
 
 ---
 
@@ -387,14 +407,16 @@ Names and identity come from the **snapshot**, not the live customer.
 Application = {
   id; applicationNumber; scanIdentifier;
   status: 'DRAFT' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'REJECTED' | 'CANCELLED' | 'ABANDONED';
-  revision: number;                 // increases when reviewed facts change (used in 9C)
+  revision: number;                 // increases when reviewed facts change (used in 9D)
+  financialSequence: number;        // stale-check token for class amendments and closing (9C)
   dmtApplicationDate: 'YYYY-MM-DD' | null;
   activatedAt: string | null;
   finalizedAt: string | null; finalizedBy: { id; fullName } | null; finalizationReason: string | null;
   branch: { id; name };
   customer: { id; customerNumber };
   version: { id; versionNumber; applicationType: { id; code; name } };
-  vehicleClasses: { id; vehicleClass: { id; code; name }; status: 'ACTIVE' | 'CANCELLED' | 'COMPLETED' }[];
+  // WITHDRAWN classes stay listed (strike them through); lists and filters ignore them.
+  vehicleClasses: { id; vehicleClass: { id; code; name }; status: 'ACTIVE' | 'WITHDRAWN' | 'COMPLETED'; withdrawnAt: string | null }[];
   applicantSnapshot: {
     lastName; otherNames; nameWithInitials; dateOfBirth: 'YYYY-MM-DD'; gender;
     nicNumber; passportNumber; passportCountry; nationality;
@@ -413,6 +435,9 @@ Application = {
   createdBy: { id; fullName }; createdAt; updatedAt;
 }
 Warning = { code: 'REQUESTED_CLASS_ALREADY_HELD'; message: string; vehicleClassCodes: string[] }
+// Next to `application` in every detail response, only for users with
+// APPLICATION_FINANCE_VIEW (absent for instructors): see the finances doc §2.
+financialSummary?: FinancialSummary
 ```
 
 Condition **notes** and blood group are never part of an application.
@@ -429,15 +454,18 @@ Condition **notes** and blood group are never part of an application.
         updated — please review".
       - On `CUSTOMER_HAS_OPEN_APPLICATION`: link to it when details are present.
    3. **After saving:** go to the application detail. Documents, guideline review and activation
-      come in 9C/9D.
-2. **Applications list** (working branch): status tabs (All / Draft / Active / On hold / Closed),
-   type and class filters, search, and paging.
+      come in 9D/9E.
+2. **Applications list** (working branch):
+   - status tabs: All (`ALL`), Open (`OPEN`), Draft, Active, On hold (single statuses) and Closed
+     (`CLOSED`);
+   - type and class filters, search, and paging.
 3. **Application detail:**
    - **Header:** number, status badge, branch (with the "belongs to" note), type and version, and
      "created by / at".
    - **Applicant card:** the snapshot data, and the photo via `/applicant-photo`. While DRAFT and
      `customerChangedSince`, show "Customer details changed — Refresh".
-   - **Requested classes:** editable while DRAFT.
+   - **Requested classes:** changed with "Change classes" (class amendment, finances doc §6)
+     while open; withdrawn classes struck through.
    - **Existing licence:** editable while DRAFT, when the type collects it.
    - **DMT application date:** editable while open.
    - **Actions:** Cancel (front desk only for drafts), Abandon (managers). Closed applications show
@@ -447,11 +475,12 @@ Condition **notes** and blood group are never part of an application.
 
 ---
 
-## 8. Not in 9B
+## 8. Not yet
 
 These come later:
-- **9C:** activation, hold/resume, stage list, guideline evaluation and acknowledgements.
-- **9D:** the document checklist and optional uploads.
-- **9E:** the Student Training ID and QR scan.
+- **9D:** activation (it will also require an agreed package price), hold/resume, stage list,
+  guideline evaluation and acknowledgements.
+- **9E:** the document checklist and optional uploads.
+- **9F:** the Student Training ID and QR scan.
 
 Don't show activation buttons yet.
