@@ -41,6 +41,7 @@ import {
   type PackagePriceInput,
   type PaymentInput,
 } from '../finances/application-finances.service.js';
+import type { LedgerEntryView } from '../finances/interfaces/application-finance.repository.js';
 import {
   ApplicationAccess,
   applicationNotFound,
@@ -99,6 +100,8 @@ export interface ApplicationResult {
   warnings: ApplicationWarning[];
   /** Only for actors with APPLICATION_FINANCE_VIEW. */
   finances?: FinancialView;
+  /** Create only (same visibility): the advance received at Step 2. */
+  advancePayment?: LedgerEntryView | null;
 }
 
 export interface CloseApplicationInput extends ClosureInput {
@@ -339,11 +342,22 @@ export class LicenceApplicationsService {
         actor,
         { id: created, branchId: branch.id },
         opening,
+        input.requestId,
         meta,
       );
       return created;
     });
-    return this.get(actor, id);
+    const result = await this.get(actor, id);
+    if (!result.finances) return result;
+    // Also on a retry: the receipt number staff need right away.
+    return {
+      ...result,
+      advancePayment: await this.finances.openingPayment(
+        actor.tenantId,
+        id,
+        input.requestId,
+      ),
+    };
   }
 
   /**

@@ -136,9 +136,11 @@ thousands separators for display only. A bad amount returns `400 VALIDATION_FAIL
 **Retry:** keep the same `requestId` when resubmitting after a network error; you get the saved
 draft back and the advance is recorded once.
 
-**After save:** the response has `financialSummary`; if an advance was recorded, show its receipt
-number from the financial history (§8) or offer "Print receipt" later (receipt printing is a
-future feature).
+**After save:** the `201` response has `financialSummary` and `advancePayment` (a `LedgerEntry`,
+§5.4, or `null` when nothing was paid). Show `advancePayment.receiptNumber` in the success message
+("Advance LKR 15,000.00 received, receipt RCPT-000001"). A retry with the same `requestId` returns
+the same `advancePayment`. Both fields are absent for users without `APPLICATION_FINANCE_VIEW`.
+Printed receipts are a future feature.
 
 ---
 

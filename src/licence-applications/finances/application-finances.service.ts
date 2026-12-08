@@ -176,6 +176,17 @@ export class ApplicationFinancesService {
     };
   }
 
+  /** The advance recorded by a create request, if any. */
+  async openingPayment(
+    tenantId: string,
+    applicationId: string,
+    requestId: string,
+  ): Promise<LedgerEntryView | null> {
+    const entry = await this.finances.findEntryByRequest(tenantId, requestId);
+    if (!entry || entry.applicationId !== applicationId) return null;
+    return this.finances.findEntry(tenantId, applicationId, entry.id);
+  }
+
   async history(
     actor: AuthenticatedTenantUser,
     id: string,
@@ -230,11 +241,16 @@ export class ApplicationFinancesService {
     return { price: amount, notes, advance: prepared };
   }
 
-  /** Revision 1 of the price and the optional advance, with the new draft. */
+  /**
+   * Revision 1 of the price and the optional advance, with the new draft.
+   * The advance is keyed by the create request id, so a retried create can
+   * return it (openingPayment).
+   */
   async recordOpening(
     actor: AuthenticatedTenantUser,
     application: { id: string; branchId: string },
     opening: PreparedOpening,
+    requestId: string,
     meta: RequestMeta,
   ): Promise<void> {
     await this.agreeInitialPrice(
@@ -245,7 +261,13 @@ export class ApplicationFinancesService {
       meta,
     );
     if (opening.advance) {
-      await this.addPayment(actor, application, opening.advance, null, meta);
+      await this.addPayment(
+        actor,
+        application,
+        opening.advance,
+        requestId,
+        meta,
+      );
     }
   }
 

@@ -277,6 +277,7 @@ describe('Licence application finances (e2e)', () => {
       credit: '0.00',
       hasWaiver: false,
     });
+    expect(unpaid.body.advancePayment).toBeNull();
     // The stale-check token is on the application too (it isn't money).
     expect(unpaid.body.application.financialSequence).toBe(1);
 
@@ -295,8 +296,18 @@ describe('Licence application finances (e2e)', () => {
       outstanding: '10000.00',
       financialSequence: 2,
     });
+    // The receipt number comes back at once, and again on the retry.
+    expect(partial.body.advancePayment).toMatchObject({
+      type: 'PAYMENT',
+      amount: '15000.00',
+      method: 'BANK_TRANSFER',
+      receiptNumber: 'RCPT-000001',
+      referenceNumber: 'BOC-7781',
+      recordedBy: { fullName: 'The FRONT_DESK' },
+    });
     const retried = await create(desk, s, partialBody).expect(201);
     expect(retried.body.application.id).toBe(partial.body.application.id);
+    expect(retried.body.advancePayment.id).toBe(partial.body.advancePayment.id);
     expect(
       await prisma.applicationLedgerEntry.count({ where: { type: 'PAYMENT' } }),
     ).toBe(1);

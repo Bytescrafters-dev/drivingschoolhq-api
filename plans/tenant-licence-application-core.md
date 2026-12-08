@@ -276,7 +276,9 @@ See `plans/tenant-licence-application-finances.md` §3 for the fields and rules.
 network error: the retry returns the draft already saved (and never records the advance twice).
 A new form needs a new UUID.
 
-**`201`** returns `{ application: Application, warnings: Warning[], financialSummary? }` (§6).
+**`201`** returns `{ application: Application, warnings: Warning[], financialSummary?, advancePayment? }`
+(§6). `advancePayment` is the advance's ledger entry with its `receiptNumber`, or `null` when none
+was paid (finances doc §3).
 
 **Warnings never block.** For now: `REQUESTED_CLASS_ALREADY_HELD`, when a requested class appears
 in the recorded existing licence. Show it as a yellow notice.

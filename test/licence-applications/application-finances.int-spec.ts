@@ -254,6 +254,18 @@ describe('Application finances (real database)', () => {
     );
     expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
     expect(ids.size).toBe(1);
+    const advances = new Set(
+      results.map(
+        (r) =>
+          (
+            r as PromiseFulfilledResult<{
+              advancePayment?: { id: string } | null;
+            }>
+          ).value.advancePayment?.id,
+      ),
+    );
+    expect(advances.size).toBe(1);
+    expect([...advances][0]).toEqual(expect.any(String));
     expect(await prisma.licenceApplication.count()).toBe(1);
     expect(await prisma.applicationLedgerEntry.count()).toBe(1);
   });
