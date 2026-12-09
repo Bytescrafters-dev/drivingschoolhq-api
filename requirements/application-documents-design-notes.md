@@ -1,7 +1,28 @@
 # Application Documents — Design Notes (for the licence-application chunks)
 
-Status: agreed direction, not yet implemented. Builds on the file-storage
-foundation from Chunk 9B (customer profile photo).
+Status: implemented in Chunk 9E (2026-12-10) with the simplifications below.
+Builds on the file-storage foundation from Chunk 9B (customer profile photo).
+
+## As built (Chunk 9E)
+
+Following the licence-application brief, the first version is simpler than
+these notes:
+
+- **Collection** is one fact per item (collected: who, when, optional note;
+  unmarking needs a reason). No collection modes (§4) and no reference
+  numbers or dates (§5).
+- **One optional scan per item** (jpeg/png/pdf, 10 MB), purpose
+  `APPLICATION_DOCUMENT`. No per-school upload switch (§7). Replaced and
+  removed scans are kept (immutable files referenced by the item history).
+- **Viewing scans** needs `APPLICATIONS_MANAGE` (§10), audited per view.
+- **No gating** (§8): documents never block activation or other actions.
+- **Extra items:** staff can add optional application-specific items and
+  archive them (with a reason).
+- **Not built:** reusing scans across applications (§7), links to
+  MedicalAssessment/payment records (§6, later modules), physical file
+  location (§9), retention policy (§11, needs a business/legal decision).
+
+The rest of this document is the original direction.
 
 ## 1. Principle
 

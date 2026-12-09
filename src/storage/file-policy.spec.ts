@@ -18,6 +18,15 @@ describe('matchesSignature', () => {
     expect(matchesSignature('image/jpeg', pdf)).toBe(false);
     expect(matchesSignature('image/png', PNG_BYTES.slice(0, 4))).toBe(false);
   });
+
+  it('recognises PDF content and rejects files merely named PDF', () => {
+    const pdf = new TextEncoder().encode('%PDF-1.7\n');
+    expect(matchesSignature('application/pdf', pdf)).toBe(true);
+    expect(matchesSignature('application/pdf', JPEG_BYTES)).toBe(false);
+    expect(
+      matchesSignature('application/pdf', new TextEncoder().encode('%PD')),
+    ).toBe(false);
+  });
 });
 
 describe('sanitizeFileName', () => {

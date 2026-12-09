@@ -1,7 +1,7 @@
 import type { StoredFilePurpose } from '../generated/prisma/enums.js';
 import { TenantPermission } from '../tenant/permissions/tenant-permission.js';
 
-export type AllowedContentType = 'image/jpeg' | 'image/png';
+export type AllowedContentType = 'image/jpeg' | 'image/png' | 'application/pdf';
 
 export interface FilePolicy {
   contentTypes: readonly AllowedContentType[];
@@ -22,12 +22,20 @@ export const FILE_POLICIES: Readonly<Record<StoredFilePurpose, FilePolicy>> = {
     maxBytes: 5 * MB,
     uploadPermission: TenantPermission.CUSTOMERS_MANAGE,
   },
+  /** Optional scans on an application's document checklist. */
+  APPLICATION_DOCUMENT: {
+    contentTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+    maxBytes: 10 * MB,
+    uploadPermission: TenantPermission.APPLICATIONS_MANAGE,
+  },
 };
 
 /** Leading bytes ("magic numbers") that identify each allowed type. */
 const SIGNATURES: Readonly<Record<AllowedContentType, readonly number[]>> = {
   'image/jpeg': [0xff, 0xd8, 0xff],
   'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  // "%PDF-"
+  'application/pdf': [0x25, 0x50, 0x44, 0x46, 0x2d],
 };
 
 /** Bytes to read from an uploaded object to check its signature. */

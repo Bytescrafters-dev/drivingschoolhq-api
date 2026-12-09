@@ -523,7 +523,8 @@ model DocumentType {
   isActive    Boolean @default(true)
   sortOrder   Int     @default(0)
 
-  requirements ApplicationTypeDocumentRequirement[]
+  requirements         ApplicationTypeDocumentRequirement[]
+  applicationDocuments ApplicationDocument[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -607,6 +608,8 @@ model ApplicationTypeDocumentRequirement {
   label          String
   instructions   String?
   sortOrder      Int
+
+  applicationDocuments ApplicationDocument[]
 
   @@unique([versionId, documentTypeId])
   @@index([documentTypeId])
@@ -764,6 +767,11 @@ model TenantUser {
   determinedStages             ApplicationStage[]                      @relation("StageDeterminedBy")
   stageDeterminations          ApplicationStageDetermination[]         @relation("StageDeterminationActor")
   eligibilityAcknowledgements  ApplicationEligibilityAcknowledgement[] @relation("EligibilityAcknowledgedBy")
+  collectedDocuments           ApplicationDocument[]                   @relation("DocumentCollectedBy")
+  attachedDocumentFiles        ApplicationDocument[]                   @relation("DocumentFileAttachedBy")
+  addedDocuments               ApplicationDocument[]                   @relation("DocumentAddedBy")
+  removedDocuments             ApplicationDocument[]                   @relation("DocumentRemovedBy")
+  documentEvents               ApplicationDocumentEvent[]              @relation("DocumentEventActor")
   finalizedLicenceApplications LicenceApplication[]                    @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
@@ -1585,6 +1593,8 @@ model CustomerDrivingCondition {
 /// upload it. Application scans will be added with licence applications.
 enum StoredFilePurpose {
   CUSTOMER_PHOTO
+  /// An optional scan on an application's document checklist.
+  APPLICATION_DOCUMENT
 }
 
 /// PENDING: upload intent created, object not yet verified/attached.
@@ -1618,8 +1628,10 @@ model StoredFile {
   createdAt              DateTime          @default(now())
   availableAt            DateTime?
 
-  customerPhotos          Customer[]          @relation("CustomerProfilePhoto")
-  applicantSnapshotPhotos ApplicantSnapshot[] @relation("ApplicantSnapshotPhoto")
+  customerPhotos            Customer[]                 @relation("CustomerProfilePhoto")
+  applicantSnapshotPhotos   ApplicantSnapshot[]        @relation("ApplicantSnapshotPhoto")
+  applicationDocuments      ApplicationDocument[]      @relation("ApplicationDocumentFile")
+  applicationDocumentEvents ApplicationDocumentEvent[] @relation("ApplicationDocumentEventFile")
 
   @@unique([tenantId, id])
   @@index([status, createdAt])
@@ -1709,6 +1721,8 @@ model LicenceApplication {
   stages                  ApplicationStage[]
   stageDeterminations     ApplicationStageDetermination[]
   eligibilityAcks         ApplicationEligibilityAcknowledgement[]
+  documents               ApplicationDocument[]
+  documentEvents          ApplicationDocumentEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
@@ -2145,4 +2159,93 @@ model ApplicationEligibilityAcknowledgement {
   @@index([tenantId, applicationId, applicationVehicleClassId], map: "application_eligibility_acks_class_idx")
   @@index([tenantId, acknowledgedByTenantUserId])
   @@map("application_eligibility_acknowledgements")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — application documents (Chunk 9E)
+// =============================================================================
+
+enum ApplicationDocumentEventKind {
+  ADDED
+  COLLECTED
+  UNCOLLECTED
+  FILE_ATTACHED
+  FILE_REMOVED
+  REMOVED
+}
+
+/// One item of an application's document checklist: generated from the
+/// pinned version (documentRequirementId set) or an extra item added by
+/// staff. Collection is the business fact; the scan is optional evidence.
+model ApplicationDocument {
+  id                    String                              @id @default(uuid()) @db.Uuid
+  tenantId              String                              @db.Uuid
+  applicationId         String                              @db.Uuid
+  application           LicenceApplication                  @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  documentRequirementId String?                             @db.Uuid
+  documentRequirement   ApplicationTypeDocumentRequirement? @relation(fields: [documentRequirementId], references: [id], onDelete: Restrict)
+  documentTypeId        String?                             @db.Uuid
+  documentType          DocumentType?                       @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
+  /// Snapshot of the requirement (stable history) or the extra item's label.
+  label                 String
+  instructions          String?
+  isRequired            Boolean
+  sortOrder             Int
+
+  collectedAt             DateTime?
+  collectedByTenantUserId String?     @db.Uuid
+  collectedBy             TenantUser? @relation("DocumentCollectedBy", fields: [tenantId, collectedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  collectionNotes         String?
+
+  fileId                     String?     @db.Uuid
+  file                       StoredFile? @relation("ApplicationDocumentFile", fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict)
+  fileAttachedAt             DateTime?
+  fileAttachedByTenantUserId String?     @db.Uuid
+  fileAttachedBy             TenantUser? @relation("DocumentFileAttachedBy", fields: [tenantId, fileAttachedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  /// Extra items only.
+  addedByTenantUserId   String?     @db.Uuid
+  addedBy               TenantUser? @relation("DocumentAddedBy", fields: [tenantId, addedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  removedAt             DateTime?
+  removedByTenantUserId String?     @db.Uuid
+  removedBy             TenantUser? @relation("DocumentRemovedBy", fields: [tenantId, removedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  removalReason         String?
+
+  events ApplicationDocumentEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId, id])
+  @@index([tenantId, applicationId])
+  @@index([documentRequirementId])
+  @@index([documentTypeId])
+  @@index([tenantId, fileId])
+  @@index([tenantId, collectedByTenantUserId])
+  @@index([tenantId, fileAttachedByTenantUserId])
+  @@index([tenantId, addedByTenantUserId])
+  @@index([tenantId, removedByTenantUserId])
+  @@map("application_documents")
+}
+
+/// History of a checklist item (append-only).
+model ApplicationDocumentEvent {
+  id                String                       @id @default(uuid()) @db.Uuid
+  tenantId          String                       @db.Uuid
+  applicationId     String                       @db.Uuid
+  application       LicenceApplication           @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  documentId        String                       @db.Uuid
+  document          ApplicationDocument          @relation(fields: [tenantId, applicationId, documentId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_document_events_document_fkey")
+  kind              ApplicationDocumentEventKind
+  fileId            String?                      @db.Uuid
+  file              StoredFile?                  @relation("ApplicationDocumentEventFile", fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict, map: "application_document_events_file_fkey")
+  notes             String?
+  actorTenantUserId String                       @db.Uuid
+  actor             TenantUser                   @relation("DocumentEventActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt         DateTime                     @default(now())
+
+  @@index([tenantId, applicationId, documentId, createdAt], map: "application_document_events_document_idx")
+  @@index([tenantId, fileId])
+  @@index([tenantId, actorTenantUserId])
+  @@map("application_document_events")
 }

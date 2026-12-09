@@ -18,6 +18,8 @@ export const JPEG_BYTES = new Uint8Array([
 export const PNG_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
 ]);
+/** "%PDF-1.7" plus a newline. */
+export const PDF_BYTES = new TextEncoder().encode('%PDF-1.7\n%\n');
 
 interface StoredObject {
   bytes: Uint8Array;

@@ -26,6 +26,10 @@ import { ApplicationFinancesController } from './finances/application-finances.c
 import { ApplicationFinancesService } from './finances/application-finances.service.js';
 import { PrismaApplicationFinanceRepository } from './finances/infra/prisma-application-finance.repository.js';
 import { APPLICATION_FINANCE_REPOSITORY } from './finances/interfaces/application-finance.repository.js';
+import { ApplicationDocumentsController } from './documents/application-documents.controller.js';
+import { ApplicationDocumentsService } from './documents/application-documents.service.js';
+import { PrismaApplicationDocumentRepository } from './documents/infra/prisma-application-document.repository.js';
+import { APPLICATION_DOCUMENT_REPOSITORY } from './documents/interfaces/application-document.repository.js';
 import { ApplicationEligibilityController } from './eligibility/application-eligibility.controller.js';
 import { ApplicationEligibilityService } from './eligibility/application-eligibility.service.js';
 import { PrismaEligibilityAcknowledgementRepository } from './eligibility/infra/prisma-eligibility-acknowledgement.repository.js';
@@ -63,6 +67,7 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationClassAmendmentsController,
     ApplicationStagesController,
     ApplicationEligibilityController,
+    ApplicationDocumentsController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -72,6 +77,11 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationClassAmendmentsService,
     ApplicationStagesService,
     ApplicationEligibilityService,
+    ApplicationDocumentsService,
+    {
+      provide: APPLICATION_DOCUMENT_REPOSITORY,
+      useClass: PrismaApplicationDocumentRepository,
+    },
     {
       provide: APPLICATION_STAGE_REPOSITORY,
       useClass: PrismaApplicationStageRepository,

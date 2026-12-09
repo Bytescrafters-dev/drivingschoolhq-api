@@ -43,6 +43,7 @@ import {
 } from '../finances/application-finances.service.js';
 import { summarize } from '../finances/domain/financial-ledger.js';
 import type { LedgerEntryView } from '../finances/interfaces/application-finance.repository.js';
+import { ApplicationDocumentsService } from '../documents/application-documents.service.js';
 import { ApplicationEligibilityService } from '../eligibility/application-eligibility.service.js';
 import {
   ApplicationStagesService,
@@ -152,6 +153,7 @@ export class LicenceApplicationsService {
     private readonly finances: ApplicationFinancesService,
     private readonly stages: ApplicationStagesService,
     private readonly eligibility: ApplicationEligibilityService,
+    private readonly documents: ApplicationDocumentsService,
     private readonly storage: StorageService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -354,6 +356,7 @@ export class LicenceApplicationsService {
         meta,
       );
       await this.stages.generate(actor.tenantId, created, version);
+      await this.documents.generate(actor.tenantId, created, version);
       return created;
     });
     const result = await this.get(actor, id);
