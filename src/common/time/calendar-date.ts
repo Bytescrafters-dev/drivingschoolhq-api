@@ -36,3 +36,43 @@ export function parseIsoDate(value: string): Date {
 export function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
+
+/**
+ * Adds calendar months to a calendar date, clamping to the last day of the
+ * target month (31 Jan + 1 month = 28/29 Feb) rather than overflowing.
+ */
+export function addCalendarMonths(date: Date, months: number): Date {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth() + months;
+  const targetYear = year + Math.floor(month / 12);
+  const targetMonth = ((month % 12) + 12) % 12;
+  const lastDay = new Date(
+    Date.UTC(targetYear, targetMonth + 1, 0),
+  ).getUTCDate();
+  return new Date(
+    Date.UTC(targetYear, targetMonth, Math.min(date.getUTCDate(), lastDay)),
+  );
+}
+
+export function addCalendarYears(date: Date, years: number): Date {
+  return addCalendarMonths(date, years * 12);
+}
+
+/**
+ * Whole calendar years from `from` to `on` (an age). A 29 February birthday
+ * counts on 28 February in non-leap years (the same clamp as above).
+ */
+export function fullYearsBetween(from: Date, on: Date): number {
+  let years = on.getUTCFullYear() - from.getUTCFullYear();
+  if (addCalendarYears(from, years) > on) years -= 1;
+  return years;
+}
+
+/** Whole calendar months from `from` to `on` (clamped month ends). */
+export function fullMonthsBetween(from: Date, on: Date): number {
+  let months =
+    (on.getUTCFullYear() - from.getUTCFullYear()) * 12 +
+    (on.getUTCMonth() - from.getUTCMonth());
+  if (addCalendarMonths(from, months) > on) months -= 1;
+  return months;
+}

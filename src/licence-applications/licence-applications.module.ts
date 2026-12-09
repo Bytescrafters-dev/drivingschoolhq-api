@@ -26,6 +26,14 @@ import { ApplicationFinancesController } from './finances/application-finances.c
 import { ApplicationFinancesService } from './finances/application-finances.service.js';
 import { PrismaApplicationFinanceRepository } from './finances/infra/prisma-application-finance.repository.js';
 import { APPLICATION_FINANCE_REPOSITORY } from './finances/interfaces/application-finance.repository.js';
+import { ApplicationEligibilityController } from './eligibility/application-eligibility.controller.js';
+import { ApplicationEligibilityService } from './eligibility/application-eligibility.service.js';
+import { PrismaEligibilityAcknowledgementRepository } from './eligibility/infra/prisma-eligibility-acknowledgement.repository.js';
+import { ELIGIBILITY_ACKNOWLEDGEMENT_REPOSITORY } from './eligibility/interfaces/eligibility-acknowledgement.repository.js';
+import { ApplicationStagesController } from './stages/application-stages.controller.js';
+import { ApplicationStagesService } from './stages/application-stages.service.js';
+import { PrismaApplicationStageRepository } from './stages/infra/prisma-application-stage.repository.js';
+import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-stage.repository.js';
 
 /**
  * Licence applications (driving-school domain): the core case, its finances
@@ -53,6 +61,8 @@ import { APPLICATION_FINANCE_REPOSITORY } from './finances/interfaces/applicatio
     CustomerLicenceApplicationsController,
     ApplicationFinancesController,
     ApplicationClassAmendmentsController,
+    ApplicationStagesController,
+    ApplicationEligibilityController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -60,6 +70,16 @@ import { APPLICATION_FINANCE_REPOSITORY } from './finances/interfaces/applicatio
     LicenceApplicationsService,
     ApplicationFinancesService,
     ApplicationClassAmendmentsService,
+    ApplicationStagesService,
+    ApplicationEligibilityService,
+    {
+      provide: APPLICATION_STAGE_REPOSITORY,
+      useClass: PrismaApplicationStageRepository,
+    },
+    {
+      provide: ELIGIBILITY_ACKNOWLEDGEMENT_REPOSITORY,
+      useClass: PrismaEligibilityAcknowledgementRepository,
+    },
     {
       provide: LICENCE_APPLICATION_REPOSITORY,
       useClass: PrismaLicenceApplicationRepository,

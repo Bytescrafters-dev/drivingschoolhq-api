@@ -41,7 +41,13 @@ import {
   type PackagePriceInput,
   type PaymentInput,
 } from '../finances/application-finances.service.js';
+import { summarize } from '../finances/domain/financial-ledger.js';
 import type { LedgerEntryView } from '../finances/interfaces/application-finance.repository.js';
+import { ApplicationEligibilityService } from '../eligibility/application-eligibility.service.js';
+import {
+  ApplicationStagesService,
+  EXISTING_LICENCE_CHANGED,
+} from '../stages/application-stages.service.js';
 import {
   ApplicationAccess,
   applicationNotFound,
@@ -144,6 +150,8 @@ export class LicenceApplicationsService {
     private readonly sequences: TenantSequenceRepository,
     private readonly access: ApplicationAccess,
     private readonly finances: ApplicationFinancesService,
+    private readonly stages: ApplicationStagesService,
+    private readonly eligibility: ApplicationEligibilityService,
     private readonly storage: StorageService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -345,6 +353,7 @@ export class LicenceApplicationsService {
         input.requestId,
         meta,
       );
+      await this.stages.generate(actor.tenantId, created, version);
       return created;
     });
     const result = await this.get(actor, id);
@@ -400,10 +409,19 @@ export class LicenceApplicationsService {
         }
       }
       if (sections.length === 0) return;
+      // DMT confirmations (e.g. add-heavy written test) rest on the held
+      // classes: confirm again.
+      const stagesReset = sections.includes('existingLicence')
+        ? await this.stages.resetSharedConditionals(
+            actor,
+            id,
+            EXISTING_LICENCE_CHANGED,
+          )
+        : 0;
       await this.applications.bumpRevision(actor.tenantId, id);
       await this.access.record(actor, application.branchId, id, meta, {
         action: TenantAuditAction.LICENCE_APPLICATION_UPDATED,
-        metadata: { sections },
+        metadata: { sections, stagesReset },
       });
     });
     return this.get(actor, id);
@@ -526,6 +544,118 @@ export class LicenceApplicationsService {
       meta,
       LicenceApplicationStatus.ABANDONED,
     );
+  }
+
+  /**
+   * DRAFT → ACTIVE: school registration is complete. Needs an agreed
+   * package price, a snapshot photo (for the Student Training ID) and a
+   * current review of every guideline that requires one. NOT_MET results,
+   * undetermined conditional stages and documents never block it. Locks the
+   * applicant snapshot.
+   */
+  async activate(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    meta: RequestMeta,
+  ): Promise<ApplicationResult> {
+    await this.tx.run(async () => {
+      const application = await this.access.lockWritable(actor, id);
+      assertStatus(application, [LicenceApplicationStatus.DRAFT]);
+      if (
+        !summarize(await this.finances.position(actor.tenantId, id)).initialized
+      ) {
+        throw new AppError(
+          'CONFLICT',
+          'APPLICATION_PACKAGE_PRICE_REQUIRED',
+          'Record the agreed package price before activating',
+        );
+      }
+      const snapshot = await this.applications.findSnapshot(actor.tenantId, id);
+      if (!snapshot?.photoFileId) {
+        throw new AppError(
+          'CONFLICT',
+          'APPLICATION_SNAPSHOT_PHOTO_REQUIRED',
+          'The applicant snapshot needs a photo: add one to the customer, then refresh the snapshot',
+        );
+      }
+      const missing = await this.eligibility.missingAcknowledgements(
+        actor.tenantId,
+        {
+          id,
+          versionId: application.applicationTypeVersionId,
+          dmtApplicationDate: application.dmtApplicationDate,
+        },
+      );
+      if (missing.length > 0) {
+        throw new AppError(
+          'CONFLICT',
+          'APPLICATION_ACKNOWLEDGEMENT_REQUIRED',
+          'Review the guidelines before activating',
+          {
+            missing: missing.map((r) => ({
+              ruleId: r.ruleId,
+              code: r.rule.code,
+              scopeKey: r.scopeKey,
+              status: r.acknowledgement.status,
+            })),
+          },
+        );
+      }
+      await this.applications.activate(actor.tenantId, id, this.clock.now());
+      await this.access.record(actor, application.branchId, id, meta, {
+        action: TenantAuditAction.LICENCE_APPLICATION_ACTIVATED,
+        metadata: {},
+      });
+    });
+    return this.get(actor, id);
+  }
+
+  /** ACTIVE → ON_HOLD, with the reason shown on the application. */
+  async hold(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    rawReason: string,
+    meta: RequestMeta,
+  ): Promise<ApplicationResult> {
+    const reason = rawReason.trim();
+    if (!reason) {
+      throw new AppError(
+        'BAD_REQUEST',
+        'REASON_REQUIRED',
+        'Give a reason for putting the application on hold',
+      );
+    }
+    await this.tx.run(async () => {
+      const application = await this.access.lockWritable(actor, id);
+      assertStatus(application, [LicenceApplicationStatus.ACTIVE]);
+      await this.applications.setHold(actor.tenantId, id, {
+        at: this.clock.now(),
+        reason,
+      });
+      await this.access.record(actor, application.branchId, id, meta, {
+        action: TenantAuditAction.LICENCE_APPLICATION_HELD,
+        metadata: { reason },
+      });
+    });
+    return this.get(actor, id);
+  }
+
+  /** ON_HOLD → ACTIVE. */
+  async resume(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    meta: RequestMeta,
+  ): Promise<ApplicationResult> {
+    await this.tx.run(async () => {
+      const application = await this.access.lockWritable(actor, id);
+      assertStatus(application, [LicenceApplicationStatus.ON_HOLD]);
+      await this.applications.setHold(actor.tenantId, id, null);
+      await this.access.record(actor, application.branchId, id, meta, {
+        action: TenantAuditAction.LICENCE_APPLICATION_RESUMED,
+        metadata: {},
+      });
+    });
+    return this.get(actor, id);
   }
 
   // -- helpers --------------------------------------------------------------

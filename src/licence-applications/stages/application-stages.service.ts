@@ -1,0 +1,282 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { CLOCK, type Clock } from '../../common/clock/clock.js';
+import { AppError } from '../../common/errors/app-error.js';
+import type { RequestMeta } from '../../common/http/request-meta.js';
+import {
+  ApplicationStageType,
+  ApplicationVehicleClassStatus,
+  StageApplicability,
+  StageDeterminationKind,
+} from '../../generated/prisma/enums.js';
+import type { PublishedConfiguration } from '../../platform/regulatory/published-configuration.js';
+import { TransactionManager } from '../../prisma/transaction-manager.js';
+import { TenantAuditAction } from '../../tenant/audit/common/tenant-audit-action.js';
+import type { AuthenticatedTenantUser } from '../../tenant/auth/interfaces/authenticated-tenant-user.js';
+import {
+  ApplicationAccess,
+  assertStatus,
+} from '../applications/application-access.service.js';
+import {
+  LICENCE_APPLICATION_REPOSITORY,
+  type LicenceApplicationRepository,
+  type LockedApplication,
+  OPEN_STATUSES,
+} from '../applications/interfaces/licence-application.repository.js';
+import {
+  APPLICATION_STAGE_REPOSITORY,
+  type ApplicationStageRepository,
+  type StageRow,
+  type StageView,
+} from './interfaces/application-stage.repository.js';
+import { plannedStages, theoryFollowing } from './stage-rules.js';
+
+export interface StageDeterminationInput {
+  applicability: 'REQUIRED' | 'EXEMPT';
+  notes: string;
+}
+
+const CLASSES_CHANGED =
+  'The requested classes changed: confirm this stage again for the new combination.';
+
+export const EXISTING_LICENCE_CHANGED =
+  'The existing licence details changed: confirm this stage again.';
+
+/**
+ * Stage instances of an application (Chunk 9D). Applicability comes from the
+ * pinned version; staff determine CONDITIONAL official stages (with notes and
+ * history). A fixed REQUIRED stage can never be overridden, and nothing here
+ * changes progress: later modules (medical, training, tests) own that.
+ */
+@Injectable()
+export class ApplicationStagesService {
+  constructor(
+    @Inject(APPLICATION_STAGE_REPOSITORY)
+    private readonly stages: ApplicationStageRepository,
+    @Inject(LICENCE_APPLICATION_REPOSITORY)
+    private readonly applications: LicenceApplicationRepository,
+    private readonly access: ApplicationAccess,
+    private readonly tx: TransactionManager,
+    @Inject(CLOCK) private readonly clock: Clock,
+  ) {}
+
+  async list(actor: AuthenticatedTenantUser, id: string): Promise<StageView[]> {
+    await this.access.readable(actor, id);
+    return this.stages.listViews(actor.tenantId, id);
+  }
+
+  /** Creates the stages a new application needs (caller's transaction). */
+  async generate(
+    tenantId: string,
+    applicationId: string,
+    version: PublishedConfiguration,
+  ): Promise<void> {
+    const classes = await this.applications.listVehicleClasses(
+      tenantId,
+      applicationId,
+    );
+    await this.stages.createMissing(
+      tenantId,
+      applicationId,
+      plannedStages(
+        version,
+        classes.map((c) => c.id),
+      ),
+    );
+  }
+
+  /**
+   * After a class amendment (caller's transaction, application locked): adds
+   * stages for added classes (withdrawn classes keep theirs) and sends
+   * determined shared CONDITIONAL stages back to unresolved, since they were
+   * confirmed for another class combination.
+   */
+  async reconcileAfterClassChange(
+    actor: AuthenticatedTenantUser,
+    application: LockedApplication,
+    version: PublishedConfiguration,
+  ): Promise<number> {
+    const classes = await this.applications.listVehicleClasses(
+      actor.tenantId,
+      application.id,
+    );
+    await this.stages.createMissing(
+      actor.tenantId,
+      application.id,
+      plannedStages(
+        version,
+        classes
+          .filter((c) => c.status !== ApplicationVehicleClassStatus.WITHDRAWN)
+          .map((c) => c.id),
+      ),
+    );
+    return this.resetSharedConditionals(actor, application.id, CLASSES_CHANGED);
+  }
+
+  /**
+   * Sends determined shared CONDITIONAL stages back to unresolved when facts
+   * they were confirmed on change (classes, the existing licence). History
+   * keeps the earlier decision. Caller holds the application lock.
+   */
+  async resetSharedConditionals(
+    actor: AuthenticatedTenantUser,
+    applicationId: string,
+    note: string,
+  ): Promise<number> {
+    const reset = (
+      await this.stages.list(actor.tenantId, applicationId)
+    ).filter(
+      (s) =>
+        s.applicationVehicleClassId === null &&
+        s.configuredApplicability === StageApplicability.CONDITIONAL &&
+        s.resolvedApplicability !== null,
+    );
+    for (const stage of reset) {
+      await this.stages.setResolution(
+        actor.tenantId,
+        applicationId,
+        stage.id,
+        null,
+      );
+      await this.stages.addDetermination({
+        tenantId: actor.tenantId,
+        applicationId,
+        stageId: stage.id,
+        kind: StageDeterminationKind.RESET,
+        resolvedApplicability: null,
+        notes: note,
+        actorTenantUserId: actor.id,
+      });
+    }
+    return reset.length;
+  }
+
+  /**
+   * Records how a CONDITIONAL stage was confirmed with the DMT. Determining
+   * the written test also sets written-test training (offered / not needed).
+   */
+  async determine(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    stageId: string,
+    input: StageDeterminationInput,
+    meta: RequestMeta,
+  ): Promise<StageView[]> {
+    const notes = input.notes.trim();
+    if (!notes) {
+      throw new AppError(
+        'BAD_REQUEST',
+        'REASON_REQUIRED',
+        'Record how the requirement was confirmed',
+      );
+    }
+    await this.tx.run(async () => {
+      const application = await this.access.lockWritable(actor, id);
+      assertStatus(application, OPEN_STATUSES);
+      const all = await this.stages.list(actor.tenantId, id);
+      const stage = all.find((s) => s.id === stageId);
+      if (!stage) {
+        throw new AppError(
+          'NOT_FOUND',
+          'APPLICATION_STAGE_NOT_FOUND',
+          'Stage not found on this application',
+        );
+      }
+      if (stage.configuredApplicability !== StageApplicability.CONDITIONAL) {
+        throw new AppError(
+          'CONFLICT',
+          'STAGE_NOT_CONDITIONAL',
+          'Only stages waiting for DMT confirmation can be determined',
+        );
+      }
+      if (stage.applicationVehicleClassId) {
+        const row = (
+          await this.applications.listVehicleClasses(actor.tenantId, id)
+        ).find((c) => c.id === stage.applicationVehicleClassId);
+        if (row?.status === ApplicationVehicleClassStatus.WITHDRAWN) {
+          throw new AppError(
+            'CONFLICT',
+            'STAGE_CLASS_WITHDRAWN',
+            'This stage belongs to a withdrawn class',
+          );
+        }
+      }
+      if (stage.stageType === ApplicationStageType.THEORY_TRAINING) {
+        throw new AppError(
+          'CONFLICT',
+          'STAGE_FOLLOWS_WRITTEN_TEST',
+          'Written test training follows the written test: determine the written test instead',
+        );
+      }
+      if (
+        stage.resolvedApplicability === input.applicability &&
+        stage.determinationNotes === notes
+      ) {
+        return;
+      }
+      const now = this.clock.now();
+      await this.resolve(actor, id, stage, {
+        applicability: input.applicability,
+        kind: StageDeterminationKind.CONFIRMED,
+        notes,
+        at: now,
+      });
+      let theory: StageApplicability | null = null;
+      if (stage.stageType === ApplicationStageType.WRITTEN_TEST) {
+        const linked = all.find(
+          (s) =>
+            s.stageType === ApplicationStageType.THEORY_TRAINING &&
+            s.configuredApplicability === StageApplicability.CONDITIONAL,
+        );
+        if (linked) {
+          theory = theoryFollowing(input.applicability);
+          await this.resolve(actor, id, linked, {
+            applicability: theory,
+            kind: StageDeterminationKind.FOLLOWED_WRITTEN_TEST,
+            notes: `Follows the written test (${input.applicability.toLowerCase()}).`,
+            at: now,
+          });
+        }
+      }
+      await this.access.record(actor, application.branchId, id, meta, {
+        action: TenantAuditAction.LICENCE_APPLICATION_STAGE_DETERMINED,
+        metadata: {
+          stageId,
+          stageType: stage.stageType,
+          from: stage.resolvedApplicability,
+          to: input.applicability,
+          notes,
+          ...(theory ? { theoryTraining: theory } : {}),
+        },
+      });
+    });
+    return this.stages.listViews(actor.tenantId, id);
+  }
+
+  private async resolve(
+    actor: AuthenticatedTenantUser,
+    applicationId: string,
+    stage: StageRow,
+    change: {
+      applicability: StageApplicability;
+      kind: StageDeterminationKind;
+      notes: string;
+      at: Date;
+    },
+  ): Promise<void> {
+    await this.stages.setResolution(actor.tenantId, applicationId, stage.id, {
+      resolvedApplicability: change.applicability,
+      byTenantUserId: actor.id,
+      at: change.at,
+      notes: change.notes,
+    });
+    await this.stages.addDetermination({
+      tenantId: actor.tenantId,
+      applicationId,
+      stageId: stage.id,
+      kind: change.kind,
+      resolvedApplicability: change.applicability,
+      notes: change.notes,
+      actorTenantUserId: actor.id,
+    });
+  }
+}

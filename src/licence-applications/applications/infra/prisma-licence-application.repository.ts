@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import {
   ApplicationVehicleClassStatus,
-  type LicenceApplicationStatus,
+  LicenceApplicationStatus,
 } from '../../../generated/prisma/enums.js';
 import { AppError } from '../../../common/errors/app-error.js';
 import { customerSearchTerms } from '../../../customers/customer-search.js';
@@ -68,6 +68,8 @@ const DETAILS_SELECT = {
   financialSequence: true,
   dmtApplicationDate: true,
   activatedAt: true,
+  heldAt: true,
+  holdReason: true,
   finalizedAt: true,
   finalizedBy: PERSON,
   finalizationReason: true,
@@ -430,6 +432,42 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     });
   }
 
+  async activate(tenantId: string, id: string, at: Date): Promise<void> {
+    const client = this.tx.client;
+    await client.licenceApplication.update({
+      where: { tenantId_id: { tenantId, id } },
+      data: { status: LicenceApplicationStatus.ACTIVE, activatedAt: at },
+      select: { id: true },
+    });
+    await client.applicantSnapshot.update({
+      where: { tenantId_applicationId: { tenantId, applicationId: id } },
+      data: { lockedAt: at },
+      select: { id: true },
+    });
+  }
+
+  async setHold(
+    tenantId: string,
+    id: string,
+    hold: { at: Date; reason: string } | null,
+  ): Promise<void> {
+    await this.tx.client.licenceApplication.update({
+      where: { tenantId_id: { tenantId, id } },
+      data: hold
+        ? {
+            status: LicenceApplicationStatus.ON_HOLD,
+            heldAt: hold.at,
+            holdReason: hold.reason,
+          }
+        : {
+            status: LicenceApplicationStatus.ACTIVE,
+            heldAt: null,
+            holdReason: null,
+          },
+      select: { id: true },
+    });
+  }
+
   async bumpRevision(tenantId: string, id: string): Promise<void> {
     await this.tx.client.licenceApplication.update({
       where: { tenantId_id: { tenantId, id } },
@@ -455,6 +493,9 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
         finalizedAt: change.at,
         finalizedByTenantUserId: change.byTenantUserId,
         finalizationReason: change.reason,
+        // A held case closes too: the hold ends with it.
+        heldAt: null,
+        holdReason: null,
       },
       select: { id: true },
     });

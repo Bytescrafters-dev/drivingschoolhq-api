@@ -154,6 +154,13 @@ export class CloseLicenceApplicationDto {
   financialReason?: string;
 }
 
+export class HoldLicenceApplicationDto {
+  @Trim()
+  @IsString()
+  @Length(1, 500)
+  reason!: string;
+}
+
 export class ListLicenceApplicationsQuery {
   /** One status, OPEN (draft/active/on hold), CLOSED (final) or ALL. */
   @IsOptional()

@@ -28,6 +28,7 @@ import {
   LicenceApplicationsService,
 } from '../applications/licence-applications.service.js';
 import { ApplicationFinancesService } from '../finances/application-finances.service.js';
+import { ApplicationStagesService } from '../stages/application-stages.service.js';
 import {
   assertPriceAgreed,
   summarize,
@@ -69,6 +70,7 @@ export class ApplicationClassAmendmentsService {
     private readonly access: ApplicationAccess,
     private readonly money: ApplicationFinancesService,
     private readonly core: LicenceApplicationsService,
+    private readonly stages: ApplicationStagesService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -265,6 +267,13 @@ export class ApplicationClassAmendmentsService {
           })),
         ],
       });
+      // Class stages for added classes; shared CONDITIONAL determinations
+      // were for the old combination.
+      const stagesReset = await this.stages.reconcileAfterClassChange(
+        actor,
+        application,
+        version,
+      );
       // Requested classes are facts later reviews depend on.
       await this.applications.bumpRevision(actor.tenantId, id);
       await this.access.record(actor, application.branchId, id, meta, {
@@ -274,6 +283,7 @@ export class ApplicationClassAmendmentsService {
           added: add,
           withdrawn: withdraw,
           reason,
+          stagesReset,
           price:
             newAmount === null
               ? 'UNCHANGED'

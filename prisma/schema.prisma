@@ -624,6 +624,8 @@ model ApplicationTypeStageRequirement {
   instructions  String?
   sortOrder     Int
 
+  applicationStages ApplicationStage[]
+
   @@unique([versionId, stageType])
   @@map("application_type_stage_requirements")
 }
@@ -649,6 +651,8 @@ model ApplicationTypeEligibilityRule {
 
   /// Empty = the rule applies to every requested class.
   vehicleClasses ApplicationTypeEligibilityRuleVehicleClass[]
+
+  acknowledgements ApplicationEligibilityAcknowledgement[]
 
   @@unique([versionId, code])
   @@map("application_type_eligibility_rules")
@@ -732,32 +736,35 @@ model TenantUser {
   sessions                     TenantUserSession[]
   auditLogEntries              TenantAuditLog[]
   branchAssignments            TenantUserBranch[]
-  createdBranches              Branch[]                          @relation("BranchCreatedBy")
-  recordedBranchLicences       BranchSchoolLicence[]             @relation("BranchLicenceRecordedBy")
-  instructorProfile            InstructorProfile?                @relation("InstructorProfileUser")
-  createdInstructorProfiles    InstructorProfile[]               @relation("InstructorProfileCreatedBy")
-  recordedInstructorLicences   InstructorLicence[]               @relation("InstructorLicenceRecordedBy")
-  createdVehicles              Vehicle[]                         @relation("VehicleCreatedBy")
-  recordedOdometerReadings     VehicleOdometerReading[]          @relation("OdometerRecordedBy")
-  recordedMaintenance          VehicleMaintenanceRecord[]        @relation("MaintenanceRecordedBy")
-  createdVehicleAccesses       BranchVehicleAccess[]             @relation("VehicleAccessCreatedBy")
-  handedOverVehicleAccesses    BranchVehicleAccess[]             @relation("VehicleAccessHandedOverBy")
-  returnedVehicleAccesses      BranchVehicleAccess[]             @relation("VehicleAccessReturnedBy")
-  cancelledVehicleAccesses     BranchVehicleAccess[]             @relation("VehicleAccessCancelledBy")
-  createdRentalOuts            VehicleRentalOut[]                @relation("RentalOutCreatedBy")
-  handedOverRentalOuts         VehicleRentalOut[]                @relation("RentalOutHandedOverBy")
-  returnedRentalOuts           VehicleRentalOut[]                @relation("RentalOutReturnedBy")
-  cancelledRentalOuts          VehicleRentalOut[]                @relation("RentalOutCancelledBy")
-  createdCustomers             Customer[]                        @relation("CustomerCreatedBy")
-  deactivatedCustomers         Customer[]                        @relation("CustomerDeactivatedBy")
-  createdDrivingConditions     CustomerDrivingCondition[]        @relation("DrivingConditionCreatedBy")
-  uploadedFiles                StoredFile[]                      @relation("StoredFileUploadedBy")
-  createdLicenceApplications   LicenceApplication[]              @relation("LicenceApplicationCreatedBy")
-  agreedPackagePrices          ApplicationPackagePriceRevision[] @relation("PackagePriceAgreedBy")
-  recordedLedgerEntries        ApplicationLedgerEntry[]          @relation("LedgerEntryRecordedBy")
-  createdClassAmendments       ApplicationClassAmendment[]       @relation("ClassAmendmentCreatedBy")
-  financialClosures            ApplicationFinancialClosure[]     @relation("FinancialClosureClosedBy")
-  finalizedLicenceApplications LicenceApplication[]              @relation("LicenceApplicationFinalizedBy")
+  createdBranches              Branch[]                                @relation("BranchCreatedBy")
+  recordedBranchLicences       BranchSchoolLicence[]                   @relation("BranchLicenceRecordedBy")
+  instructorProfile            InstructorProfile?                      @relation("InstructorProfileUser")
+  createdInstructorProfiles    InstructorProfile[]                     @relation("InstructorProfileCreatedBy")
+  recordedInstructorLicences   InstructorLicence[]                     @relation("InstructorLicenceRecordedBy")
+  createdVehicles              Vehicle[]                               @relation("VehicleCreatedBy")
+  recordedOdometerReadings     VehicleOdometerReading[]                @relation("OdometerRecordedBy")
+  recordedMaintenance          VehicleMaintenanceRecord[]              @relation("MaintenanceRecordedBy")
+  createdVehicleAccesses       BranchVehicleAccess[]                   @relation("VehicleAccessCreatedBy")
+  handedOverVehicleAccesses    BranchVehicleAccess[]                   @relation("VehicleAccessHandedOverBy")
+  returnedVehicleAccesses      BranchVehicleAccess[]                   @relation("VehicleAccessReturnedBy")
+  cancelledVehicleAccesses     BranchVehicleAccess[]                   @relation("VehicleAccessCancelledBy")
+  createdRentalOuts            VehicleRentalOut[]                      @relation("RentalOutCreatedBy")
+  handedOverRentalOuts         VehicleRentalOut[]                      @relation("RentalOutHandedOverBy")
+  returnedRentalOuts           VehicleRentalOut[]                      @relation("RentalOutReturnedBy")
+  cancelledRentalOuts          VehicleRentalOut[]                      @relation("RentalOutCancelledBy")
+  createdCustomers             Customer[]                              @relation("CustomerCreatedBy")
+  deactivatedCustomers         Customer[]                              @relation("CustomerDeactivatedBy")
+  createdDrivingConditions     CustomerDrivingCondition[]              @relation("DrivingConditionCreatedBy")
+  uploadedFiles                StoredFile[]                            @relation("StoredFileUploadedBy")
+  createdLicenceApplications   LicenceApplication[]                    @relation("LicenceApplicationCreatedBy")
+  agreedPackagePrices          ApplicationPackagePriceRevision[]       @relation("PackagePriceAgreedBy")
+  recordedLedgerEntries        ApplicationLedgerEntry[]                @relation("LedgerEntryRecordedBy")
+  createdClassAmendments       ApplicationClassAmendment[]             @relation("ClassAmendmentCreatedBy")
+  financialClosures            ApplicationFinancialClosure[]           @relation("FinancialClosureClosedBy")
+  determinedStages             ApplicationStage[]                      @relation("StageDeterminedBy")
+  stageDeterminations          ApplicationStageDetermination[]         @relation("StageDeterminationActor")
+  eligibilityAcknowledgements  ApplicationEligibilityAcknowledgement[] @relation("EligibilityAcknowledgedBy")
+  finalizedLicenceApplications LicenceApplication[]                    @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1674,6 +1681,10 @@ model LicenceApplication {
   /// The client's create request id: a retried create returns this draft.
   creationRequestId String? @db.Uuid
 
+  /// Set while ON_HOLD.
+  heldAt     DateTime?
+  holdReason String?
+
   /// The actual date the application was lodged with the DMT, when known.
   dmtApplicationDate DateTime? @db.Date
   activatedAt        DateTime?
@@ -1695,6 +1706,9 @@ model LicenceApplication {
   ledgerEntries           ApplicationLedgerEntry[]
   classAmendments         ApplicationClassAmendment[]
   financialClosure        ApplicationFinancialClosure?
+  stages                  ApplicationStage[]
+  stageDeterminations     ApplicationStageDetermination[]
+  eligibilityAcks         ApplicationEligibilityAcknowledgement[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
@@ -1803,7 +1817,9 @@ model ApplicationVehicleClass {
   /// Set while WITHDRAWN.
   withdrawnAt    DateTime?
 
-  amendmentLines ApplicationClassAmendmentLine[]
+  amendmentLines  ApplicationClassAmendmentLine[]
+  stages          ApplicationStage[]
+  eligibilityAcks ApplicationEligibilityAcknowledgement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2012,4 +2028,121 @@ model ApplicationFinancialClosure {
   @@index([tenantId, closedAt])
   @@index([tenantId, closedByTenantUserId])
   @@map("application_financial_closures")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — application stages and guideline reviews (Chunk 9D)
+// =============================================================================
+
+/// Written by later modules (medical, training, tests); 9D only creates
+/// PENDING stages.
+enum StageProgressStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum StageDeterminationKind {
+  /// Staff confirmed a CONDITIONAL stage (with notes).
+  CONFIRMED
+  /// Theory training set by the written-test determination.
+  FOLLOWED_WRITTEN_TEST
+  /// Back to unresolved (e.g. the requested classes changed).
+  RESET
+}
+
+enum EligibilityOutcome {
+  MET
+  NOT_MET
+  UNKNOWN
+  NOT_YET_APPLICABLE
+  NOT_EVALUATED
+}
+
+/// One stage of one application, generated from the pinned version: shared
+/// (applicationVehicleClassId null) or per requested class. Applicability is
+/// configuration; progress is operational and owned by later modules.
+model ApplicationStage {
+  id                        String                          @id @default(uuid()) @db.Uuid
+  tenantId                  String                          @db.Uuid
+  applicationId             String                          @db.Uuid
+  application               LicenceApplication              @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  stageRequirementId        String                          @db.Uuid
+  stageRequirement          ApplicationTypeStageRequirement @relation(fields: [stageRequirementId], references: [id], onDelete: Restrict)
+  stageType                 ApplicationStageType
+  applicationVehicleClassId String?                         @db.Uuid
+  applicationVehicleClass   ApplicationVehicleClass?        @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_stages_class_fkey")
+  configuredApplicability   StageApplicability
+  /// CONDITIONAL stages only, once determined (never CONDITIONAL itself).
+  resolvedApplicability     StageApplicability?
+  progressStatus            StageProgressStatus             @default(PENDING)
+
+  determinedByTenantUserId String?     @db.Uuid
+  determinedBy             TenantUser? @relation("StageDeterminedBy", fields: [tenantId, determinedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  determinedAt             DateTime?
+  determinationNotes       String?
+
+  determinations ApplicationStageDetermination[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId, id])
+  @@index([tenantId, applicationId])
+  @@index([stageRequirementId])
+  @@index([tenantId, applicationId, applicationVehicleClassId])
+  @@index([tenantId, determinedByTenantUserId])
+  @@map("application_stages")
+}
+
+/// History of a stage's applicability decisions (append-only).
+model ApplicationStageDetermination {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  tenantId              String                 @db.Uuid
+  applicationId         String                 @db.Uuid
+  application           LicenceApplication     @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  stageId               String                 @db.Uuid
+  stage                 ApplicationStage       @relation(fields: [tenantId, applicationId, stageId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_stage_determinations_stage_fkey")
+  kind                  StageDeterminationKind
+  /// Null when reset to unresolved.
+  resolvedApplicability StageApplicability?
+  notes                 String
+  actorTenantUserId     String                 @db.Uuid
+  actor                 TenantUser             @relation("StageDeterminationActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt             DateTime               @default(now())
+
+  @@index([tenantId, applicationId, stageId, createdAt])
+  @@index([tenantId, actorTenantUserId])
+  @@map("application_stage_determinations")
+}
+
+/// A staff review of one guideline for one scope (append-only). Current
+/// while its fingerprint equals the one computed from today's facts.
+model ApplicationEligibilityAcknowledgement {
+  id                         String                         @id @default(uuid()) @db.Uuid
+  tenantId                   String                         @db.Uuid
+  applicationId              String                         @db.Uuid
+  application                LicenceApplication             @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  eligibilityRuleId          String                         @db.Uuid
+  eligibilityRule            ApplicationTypeEligibilityRule @relation(fields: [eligibilityRuleId], references: [id], onDelete: Restrict)
+  /// "application" or "class:<vehicleClassId>".
+  scopeKey                   String
+  applicationVehicleClassId  String?                        @db.Uuid
+  applicationVehicleClass    ApplicationVehicleClass?       @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_eligibility_acknowledgements_class_fkey")
+  evaluationPoint            EligibilityEvaluationPoint
+  outcome                    EligibilityOutcome
+  evaluatedForDate           DateTime?                      @db.Date
+  /// Minimal evidence: threshold, observed value, dates. No identity numbers.
+  evidence                   Json
+  fingerprint                String                         @db.Char(64)
+  notes                      String?
+  acknowledgedByTenantUserId String                         @db.Uuid
+  acknowledgedBy             TenantUser                     @relation("EligibilityAcknowledgedBy", fields: [tenantId, acknowledgedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  acknowledgedAt             DateTime                       @default(now())
+
+  @@index([tenantId, applicationId, eligibilityRuleId, scopeKey, acknowledgedAt], map: "application_eligibility_acks_rule_scope_idx")
+  @@index([eligibilityRuleId])
+  @@index([tenantId, applicationId, applicationVehicleClassId], map: "application_eligibility_acks_class_idx")
+  @@index([tenantId, acknowledgedByTenantUserId])
+  @@map("application_eligibility_acknowledgements")
 }

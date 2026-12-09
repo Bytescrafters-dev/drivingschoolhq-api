@@ -27,6 +27,7 @@ import { TenantPermission } from '../../tenant/permissions/tenant-permission.js'
 import {
   CloseLicenceApplicationDto,
   CreateLicenceApplicationDto,
+  HoldLicenceApplicationDto,
   ListLicenceApplicationsQuery,
   SetDmtApplicationDateDto,
   UpdateLicenceApplicationDto,
@@ -150,6 +151,47 @@ export class LicenceApplicationsController {
   ) {
     return toApplicationResultResponse(
       await this.applications.setDmtApplicationDate(actor, id, body.date, meta),
+    );
+  }
+
+  /** DRAFT → ACTIVE (price, photo and current guideline reviews needed). */
+  @Post(':id/activate')
+  @HttpCode(HttpStatus.OK)
+  @RequireTenantPermissions(MANAGE)
+  async activate(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return toApplicationResultResponse(
+      await this.applications.activate(actor, id, meta),
+    );
+  }
+
+  @Post(':id/hold')
+  @HttpCode(HttpStatus.OK)
+  @RequireTenantPermissions(MANAGE)
+  async hold(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: HoldLicenceApplicationDto,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return toApplicationResultResponse(
+      await this.applications.hold(actor, id, body.reason, meta),
+    );
+  }
+
+  @Post(':id/resume')
+  @HttpCode(HttpStatus.OK)
+  @RequireTenantPermissions(MANAGE)
+  async resume(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return toApplicationResultResponse(
+      await this.applications.resume(actor, id, meta),
     );
   }
 

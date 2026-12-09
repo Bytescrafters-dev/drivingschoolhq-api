@@ -112,6 +112,8 @@ export interface LicenceApplicationDetails {
   financialSequence: number;
   dmtApplicationDate: Date | null;
   activatedAt: Date | null;
+  heldAt: Date | null;
+  holdReason: string | null;
   finalizedAt: Date | null;
   finalizedBy: PersonRef | null;
   finalizationReason: string | null;
@@ -270,6 +272,14 @@ export interface LicenceApplicationRepository {
     tenantId: string,
     id: string,
     date: Date | null,
+  ): Promise<void>;
+  /** DRAFT → ACTIVE; locks the applicant snapshot. */
+  activate(tenantId: string, id: string, at: Date): Promise<void>;
+  /** ACTIVE → ON_HOLD (reason) or back (null). */
+  setHold(
+    tenantId: string,
+    id: string,
+    hold: { at: Date; reason: string } | null,
   ): Promise<void>;
   /** revision + 1 (a fact used by reviews changed). */
   bumpRevision(tenantId: string, id: string): Promise<void>;
