@@ -347,6 +347,8 @@ describe('Tenant staff management (e2e)', () => {
       'CUSTOMERS_ADMIN',
       'APPLICATIONS_VIEW',
       'APPLICATIONS_MANAGE',
+      'STUDENT_ID_PRINT',
+      'APPLICATIONS_SCAN',
       'APPLICATIONS_ADMIN',
       'APPLICATION_FINANCE_VIEW',
       'APPLICATION_PAYMENTS_RECORD',

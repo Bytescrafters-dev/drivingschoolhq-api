@@ -148,6 +148,21 @@ export interface LicenceApplicationDetails {
   updatedAt: Date;
 }
 
+/** What a Student Training ID scan returns (minimal; no identity numbers). */
+export interface ApplicationScanView {
+  id: string;
+  applicationNumber: string;
+  status: LicenceApplicationStatus;
+  branch: { id: string; name: string };
+  applicationType: { code: string; name: string };
+  applicant: { nameWithInitials: string; photoFileId: string | null };
+  /** ACTIVE classes only. */
+  vehicleClasses: { code: string; name: string }[];
+}
+
+export type ScanLookup =
+  { scanIdentifier: string } | { applicationNumber: string };
+
 export interface LicenceApplicationSummary {
   id: string;
   applicationNumber: string;
@@ -211,6 +226,15 @@ export interface LicenceApplicationRepository {
     tenantId: string,
     id: string,
   ): Promise<LicenceApplicationDetails | null>;
+  /**
+   * The application with this scan identifier or number in the branch, for
+   * a Student Training ID scan. Several relations: call outside transactions.
+   */
+  findScanView(
+    tenantId: string,
+    branchId: string,
+    lookup: ScanLookup,
+  ): Promise<ApplicationScanView | null>;
   /** SELECT … FOR UPDATE; call inside a transaction. */
   lock(tenantId: string, id: string): Promise<LockedApplication | null>;
   /** The customer's open application, if any (lean, transaction-safe). */

@@ -10,6 +10,7 @@ import { violatedUniqueIndex } from '../../../prisma/prisma-errors.js';
 import { TransactionManager } from '../../../prisma/transaction-manager.js';
 import {
   type ApplicantSnapshotData,
+  type ApplicationScanView,
   type ApplicationListFilter,
   type ApplicationSort,
   type ApplicationVehicleClassRow,
@@ -20,6 +21,7 @@ import {
   type LockedApplication,
   type NewLicenceApplication,
   OPEN_STATUSES,
+  type ScanLookup,
 } from '../interfaces/licence-application.repository.js';
 
 const ONE_OPEN_INDEX = 'licence_applications_one_open_per_customer_key';
@@ -280,6 +282,43 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
       version: applicationTypeVersion,
       applicantSnapshot: applicantSnapshot!,
       existingLicence: existingLicenceSnapshot,
+    };
+  }
+
+  async findScanView(
+    tenantId: string,
+    branchId: string,
+    lookup: ScanLookup,
+  ): Promise<ApplicationScanView | null> {
+    const row = await this.tx.client.licenceApplication.findFirst({
+      where: { tenantId, branchId, ...lookup },
+      select: {
+        id: true,
+        applicationNumber: true,
+        status: true,
+        branch: { select: { id: true, name: true } },
+        applicationTypeVersion: {
+          select: { applicationType: { select: { code: true, name: true } } },
+        },
+        applicantSnapshot: {
+          select: { nameWithInitials: true, photoFileId: true },
+        },
+        vehicleClasses: {
+          where: { status: ApplicationVehicleClassStatus.ACTIVE },
+          select: { vehicleClass: { select: { code: true, name: true } } },
+          orderBy: { vehicleClass: { sortOrder: 'asc' } },
+        },
+      },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      applicationNumber: row.applicationNumber,
+      status: row.status,
+      branch: row.branch,
+      applicationType: row.applicationTypeVersion.applicationType,
+      applicant: row.applicantSnapshot!,
+      vehicleClasses: row.vehicleClasses.map((c) => c.vehicleClass),
     };
   }
 

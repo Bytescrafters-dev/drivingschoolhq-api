@@ -6,6 +6,7 @@ import { TenantAuditModule } from '../tenant/audit/tenant-audit.module.js';
 import { TenantAuthCoreModule } from '../tenant/auth/tenant-auth-core.module.js';
 import { BranchesCoreModule } from '../tenant/branches/branches-core.module.js';
 import { BranchProfileCoreModule } from '../tenant/branches/profile/branch-profile-core.module.js';
+import { TenantContextModule } from '../tenant/context/tenant-context.module.js';
 import { TenantSequencesModule } from '../tenant/sequences/tenant-sequences.module.js';
 import { ApplicationClassAmendmentsController } from './amendments/application-class-amendments.controller.js';
 import { ApplicationClassAmendmentsService } from './amendments/application-class-amendments.service.js';
@@ -34,6 +35,8 @@ import { ApplicationEligibilityController } from './eligibility/application-elig
 import { ApplicationEligibilityService } from './eligibility/application-eligibility.service.js';
 import { PrismaEligibilityAcknowledgementRepository } from './eligibility/infra/prisma-eligibility-acknowledgement.repository.js';
 import { ELIGIBILITY_ACKNOWLEDGEMENT_REPOSITORY } from './eligibility/interfaces/eligibility-acknowledgement.repository.js';
+import { StudentIdController } from './student-id/student-id.controller.js';
+import { StudentIdService } from './student-id/student-id.service.js';
 import { ApplicationStagesController } from './stages/application-stages.controller.js';
 import { ApplicationStagesService } from './stages/application-stages.service.js';
 import { PrismaApplicationStageRepository } from './stages/infra/prisma-application-stage.repository.js';
@@ -43,7 +46,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * Licence applications (driving-school domain): the core case, its finances
  * (package price, payments, closure) and class amendments. Depends on
  * customers (never the reverse) and reads the global regulatory
- * configuration through RegulatoryConfigReader only. Customer finances here
+ * configuration through RegulatoryConfigReader only. Also the Student
+ * Training ID (print data and scan lookup). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -55,6 +59,7 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     CustomersModule,
     TenantSequencesModule,
     TenantAuditModule,
+    TenantContextModule,
     StorageModule,
   ],
   // The options controller first: GET …/options must not match GET …/:id.
@@ -68,6 +73,7 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationStagesController,
     ApplicationEligibilityController,
     ApplicationDocumentsController,
+    StudentIdController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -78,6 +84,7 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationStagesService,
     ApplicationEligibilityService,
     ApplicationDocumentsService,
+    StudentIdService,
     {
       provide: APPLICATION_DOCUMENT_REPOSITORY,
       useClass: PrismaApplicationDocumentRepository,

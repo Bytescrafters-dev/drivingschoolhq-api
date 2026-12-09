@@ -10,7 +10,12 @@ const VEHICLE_WORK = [P.VEHICLES_VIEW, P.VEHICLES_OPERATE] as const;
 const CUSTOMER_DESK = [P.CUSTOMERS_VIEW, P.CUSTOMERS_MANAGE] as const;
 
 /** Front-office licence-application work (front desk runs it day to day). */
-const APPLICATION_DESK = [P.APPLICATIONS_VIEW, P.APPLICATIONS_MANAGE] as const;
+const APPLICATION_DESK = [
+  P.APPLICATIONS_VIEW,
+  P.APPLICATIONS_MANAGE,
+  P.STUDENT_ID_PRINT,
+  P.APPLICATIONS_SCAN,
+] as const;
 
 /**
  * Application money work. Front desk and accountants hold all of it: schools
@@ -67,6 +72,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...VEHICLE_WORK,
     P.CUSTOMERS_VIEW,
     P.APPLICATIONS_VIEW,
+    P.APPLICATIONS_SCAN,
   ],
   [TenantRole.ACCOUNTANT]: [
     P.INSTRUCTORS_VIEW,

@@ -103,6 +103,9 @@ export const TenantAuditAction = {
   /** An extra, application-specific checklist item. */
   LICENCE_APPLICATION_DOCUMENT_ADDED: 'LICENCE_APPLICATION_DOCUMENT_ADDED',
   LICENCE_APPLICATION_DOCUMENT_REMOVED: 'LICENCE_APPLICATION_DOCUMENT_REMOVED',
+  /** Student Training ID card data issued for printing (each reprint too). */
+  LICENCE_APPLICATION_STUDENT_ID_PRINTED:
+    'LICENCE_APPLICATION_STUDENT_ID_PRINTED',
   LICENCE_APPLICATION_HELD: 'LICENCE_APPLICATION_HELD',
   LICENCE_APPLICATION_RESUMED: 'LICENCE_APPLICATION_RESUMED',
   /** The money position recorded when the application closed. */

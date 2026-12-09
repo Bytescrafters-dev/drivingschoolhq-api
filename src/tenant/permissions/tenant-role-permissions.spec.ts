@@ -95,4 +95,21 @@ describe('tenant role permissions', () => {
       [TenantRole.ADMIN, TenantRole.BRANCH_MANAGER, TenantRole.OWNER].sort(),
     );
   });
+
+  it('lets front-office roles print Student Training IDs and instructors scan them', () => {
+    const roles = (permission: TenantPermission) =>
+      Object.values(TenantRole)
+        .filter((role) => tenantRoleHasPermissions(role, [permission]))
+        .sort();
+    const desk = [
+      TenantRole.ADMIN,
+      TenantRole.BRANCH_MANAGER,
+      TenantRole.FRONT_DESK,
+      TenantRole.OWNER,
+    ];
+    expect(roles(TenantPermission.STUDENT_ID_PRINT)).toEqual(desk.sort());
+    expect(roles(TenantPermission.APPLICATIONS_SCAN)).toEqual(
+      [...desk, TenantRole.INSTRUCTOR].sort(),
+    );
+  });
 });

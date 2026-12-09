@@ -27,6 +27,10 @@ export const TenantPermission = {
   APPLICATIONS_MANAGE: 'APPLICATIONS_MANAGE',
   /** Close applications: cancel, abandon (and later reject/finalize). */
   APPLICATIONS_ADMIN: 'APPLICATIONS_ADMIN',
+  /** Print an application's Student Training ID (card data with its QR). */
+  STUDENT_ID_PRINT: 'STUDENT_ID_PRINT',
+  /** Identify an application by its Student Training ID QR or number. */
+  APPLICATIONS_SCAN: 'APPLICATIONS_SCAN',
   /** See an application's package price, payments and financial history. */
   APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
   /** Record payments received (including the advance at creation). */

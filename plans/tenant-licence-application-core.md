@@ -11,7 +11,8 @@
 - **Chunk 9D:** stages, guideline reviews, activation and hold/resume, in
   `plans/tenant-licence-application-review-activation.md`.
 - **Chunk 9E:** the document checklist, in `plans/tenant-licence-application-documents.md`.
-- **Later chunks:** the Student Training ID (9F).
+- **Chunk 9F:** the Student Training ID (print data, QR and scan lookup), in
+  `plans/tenant-student-training-id.md`.
 
 Backend: `src/licence-applications/`. Global configuration is managed by platform admins (see
 `platform-regulatory-configuration.md`); schools can only read the **published** configuration.
@@ -482,7 +483,7 @@ Condition **notes** and blood group are never part of an application.
 
 ## 8. Not yet
 
-These come later:
-- **9F:** the Student Training ID and QR scan.
+Chunk 9 is complete (the Student Training ID is in `plans/tenant-student-training-id.md`).
+Training, medical, written and practical tests come in later chunks.
 
 Activation, hold and resume are in the 9D doc.
