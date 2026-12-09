@@ -772,6 +772,10 @@ model TenantUser {
   addedDocuments               ApplicationDocument[]                   @relation("DocumentAddedBy")
   removedDocuments             ApplicationDocument[]                   @relation("DocumentRemovedBy")
   documentEvents               ApplicationDocumentEvent[]              @relation("DocumentEventActor")
+  medicalAssessmentsCreated    MedicalAssessment[]                     @relation("MedicalCreatedBy")
+  medicalResultsRecorded       MedicalAssessment[]                     @relation("MedicalResultRecordedBy")
+  medicalAssessmentsCancelled  MedicalAssessment[]                     @relation("MedicalCancelledBy")
+  medicalEvents                MedicalAssessmentEvent[]                @relation("MedicalEventActor")
   finalizedLicenceApplications LicenceApplication[]                    @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
@@ -1632,6 +1636,7 @@ model StoredFile {
   applicantSnapshotPhotos   ApplicantSnapshot[]        @relation("ApplicantSnapshotPhoto")
   applicationDocuments      ApplicationDocument[]      @relation("ApplicationDocumentFile")
   applicationDocumentEvents ApplicationDocumentEvent[] @relation("ApplicationDocumentEventFile")
+  medicalCertificates       MedicalAssessment[]        @relation("MedicalCertificateFile")
 
   @@unique([tenantId, id])
   @@index([status, createdAt])
@@ -1723,6 +1728,10 @@ model LicenceApplication {
   eligibilityAcks         ApplicationEligibilityAcknowledgement[]
   documents               ApplicationDocument[]
   documentEvents          ApplicationDocumentEvent[]
+  medicalAssessments      MedicalAssessment[]
+  medicalClassResults     MedicalAssessmentClassResult[]
+  medicalRestrictions     MedicalAssessmentRestriction[]
+  medicalEvents           MedicalAssessmentEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
@@ -1831,9 +1840,10 @@ model ApplicationVehicleClass {
   /// Set while WITHDRAWN.
   withdrawnAt    DateTime?
 
-  amendmentLines  ApplicationClassAmendmentLine[]
-  stages          ApplicationStage[]
-  eligibilityAcks ApplicationEligibilityAcknowledgement[]
+  amendmentLines      ApplicationClassAmendmentLine[]
+  stages              ApplicationStage[]
+  eligibilityAcks     ApplicationEligibilityAcknowledgement[]
+  medicalClassResults MedicalAssessmentClassResult[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2248,4 +2258,178 @@ model ApplicationDocumentEvent {
   @@index([tenantId, fileId])
   @@index([tenantId, actorTenantUserId])
   @@map("application_document_events")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — medical assessments (Chunk 10)
+// =============================================================================
+
+/// Administrative state of an assessment record (not the medical outcome).
+enum MedicalAssessmentStatus {
+  SCHEDULED
+  PENDING_RESULT
+  RESULT_RECORDED
+  CANCELLED
+}
+
+/// Outcome as reported by the medical authority, per class. Software
+/// categories, not official NTMI wording; only FIT / FIT_WITH_RESTRICTIONS
+/// can satisfy the medical stage.
+enum MedicalOutcome {
+  FIT
+  FIT_WITH_RESTRICTIONS
+  NOT_FIT
+  FURTHER_ASSESSMENT_REQUIRED
+  UNKNOWN
+}
+
+/// Operational restriction categories (not DMT codes), as reported.
+enum MedicalRestrictionType {
+  CORRECTIVE_LENSES_REQUIRED
+  HEARING_ASSISTANCE_REQUIRED
+  AUTOMATIC_TRANSMISSION_ONLY
+  ADAPTED_VEHICLE_REQUIRED
+  APPLICANT_OWNED_VEHICLE_REQUIRED
+  FURTHER_AUTHORITY_APPROVAL_REQUIRED
+  OTHER
+}
+
+enum MedicalAssessmentEventKind {
+  SCHEDULED
+  RESCHEDULED
+  /// Appointment details changed without moving it.
+  DETAILS_UPDATED
+  MARKED_ATTENDED
+  RESULT_RECORDED
+  CANCELLED
+  CORRECTED
+}
+
+/// One medical assessment of an application (appointment and/or reported
+/// result). Never deleted; immutable once RESULT_RECORDED or CANCELLED (a
+/// correction is a new record superseding it). Outcomes live per class.
+model MedicalAssessment {
+  id            String                  @id @default(uuid()) @db.Uuid
+  tenantId      String                  @db.Uuid
+  applicationId String                  @db.Uuid
+  application   LicenceApplication      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  status        MedicalAssessmentStatus
+
+  scheduledAt          DateTime?
+  appointmentReference String?
+  provider             String?
+  location             String?
+
+  /// Calendar dates (UTC midnight).
+  assessmentDate            DateTime? @db.Date
+  certificateNumber         String?
+  certificateIssuedDate     DateTime? @db.Date
+  certificateExpiryDate     DateTime? @db.Date
+  /// FIT_WITH_RESTRICTIONS reported, restriction details still to come.
+  restrictionDetailsPending Boolean   @default(false)
+  notes                     String?
+
+  /// The scan evidencing this assessment (also the checklist's copy then).
+  certificateFileId String?     @db.Uuid
+  certificateFile   StoredFile? @relation("MedicalCertificateFile", fields: [tenantId, certificateFileId], references: [tenantId, id], onDelete: Restrict)
+
+  /// A correction supersedes exactly one recorded result (once).
+  supersedesAssessmentId String?            @db.Uuid
+  supersedes             MedicalAssessment? @relation("MedicalCorrection", fields: [tenantId, applicationId, supersedesAssessmentId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "medical_assessments_supersedes_fkey")
+  supersededBy           MedicalAssessment? @relation("MedicalCorrection")
+  correctionReason       String?
+
+  clientRequestId String? @db.Uuid
+
+  createdByTenantUserId        String      @db.Uuid
+  createdBy                    TenantUser  @relation("MedicalCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  resultRecordedAt             DateTime?
+  resultRecordedByTenantUserId String?     @db.Uuid
+  resultRecordedBy             TenantUser? @relation("MedicalResultRecordedBy", fields: [tenantId, resultRecordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "medical_assessments_result_recorded_by_fkey")
+  cancelledAt                  DateTime?
+  cancelledByTenantUserId      String?     @db.Uuid
+  cancelledBy                  TenantUser? @relation("MedicalCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  cancellationReason           String?
+
+  classResults MedicalAssessmentClassResult[]
+  restrictions MedicalAssessmentRestriction[]
+  events       MedicalAssessmentEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, supersedesAssessmentId], map: "medical_assessments_supersedes_key")
+  @@unique([tenantId, clientRequestId])
+  @@index([tenantId, applicationId, status])
+  @@index([tenantId, scheduledAt])
+  @@index([tenantId, certificateFileId])
+  @@index([tenantId, createdByTenantUserId])
+  @@index([tenantId, resultRecordedByTenantUserId], map: "medical_assessments_result_recorded_by_idx")
+  @@index([tenantId, cancelledByTenantUserId])
+  @@map("medical_assessments")
+}
+
+/// The reported outcome for one requested class (append-only).
+model MedicalAssessmentClassResult {
+  id                        String                         @id @default(uuid()) @db.Uuid
+  tenantId                  String                         @db.Uuid
+  applicationId             String                         @db.Uuid
+  application               LicenceApplication             @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  assessmentId              String                         @db.Uuid
+  assessment                MedicalAssessment              @relation(fields: [tenantId, applicationId, assessmentId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "medical_class_results_assessment_fkey")
+  applicationVehicleClassId String                         @db.Uuid
+  applicationVehicleClass   ApplicationVehicleClass        @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "medical_class_results_class_fkey")
+  outcome                   MedicalOutcome
+  notes                     String?
+  restrictions              MedicalAssessmentRestriction[]
+  createdAt                 DateTime                       @default(now())
+
+  @@unique([assessmentId, applicationVehicleClassId])
+  @@index([tenantId, applicationId, applicationVehicleClassId], map: "medical_class_results_class_idx")
+  @@index([tenantId, applicationId, assessmentId], map: "medical_class_results_assessment_idx")
+  @@map("medical_assessment_class_results")
+}
+
+/// A reported driving restriction (append-only). A class-specific one must
+/// name a class that assessment covered (FK to its class result); without a
+/// class it applies to the assessment's covered classes generally.
+model MedicalAssessmentRestriction {
+  id                        String                        @id @default(uuid()) @db.Uuid
+  tenantId                  String                        @db.Uuid
+  applicationId             String                        @db.Uuid
+  application               LicenceApplication            @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  assessmentId              String                        @db.Uuid
+  assessment                MedicalAssessment             @relation(fields: [tenantId, applicationId, assessmentId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "medical_restrictions_assessment_fkey")
+  applicationVehicleClassId String?                       @db.Uuid
+  classResult               MedicalAssessmentClassResult? @relation(fields: [assessmentId, applicationVehicleClassId], references: [assessmentId, applicationVehicleClassId], onDelete: Restrict, map: "medical_restrictions_class_result_fkey")
+  restrictionType           MedicalRestrictionType
+  instructions              String?
+  authorityReference        String?
+  createdAt                 DateTime                      @default(now())
+
+  @@index([tenantId, applicationId, assessmentId], map: "medical_restrictions_assessment_idx")
+  @@index([assessmentId, applicationVehicleClassId], map: "medical_restrictions_class_result_idx")
+  @@map("medical_assessment_restrictions")
+}
+
+/// History of an assessment record (append-only).
+model MedicalAssessmentEvent {
+  id                String                     @id @default(uuid()) @db.Uuid
+  tenantId          String                     @db.Uuid
+  applicationId     String                     @db.Uuid
+  application       LicenceApplication         @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  assessmentId      String                     @db.Uuid
+  assessment        MedicalAssessment          @relation(fields: [tenantId, applicationId, assessmentId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "medical_events_assessment_fkey")
+  kind              MedicalAssessmentEventKind
+  /// The appointment time at this event (reschedule trail).
+  scheduledAt       DateTime?
+  notes             String?
+  actorTenantUserId String                     @db.Uuid
+  actor             TenantUser                 @relation("MedicalEventActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  createdAt         DateTime                   @default(now())
+
+  @@index([tenantId, applicationId, assessmentId, createdAt], map: "medical_events_assessment_idx")
+  @@index([tenantId, actorTenantUserId])
+  @@map("medical_assessment_events")
 }

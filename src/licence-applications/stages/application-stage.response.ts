@@ -1,12 +1,20 @@
 import { STAGE_CATALOG } from '../../platform/regulatory/domain/stage-catalog.js';
-import type { StageView } from './interfaces/application-stage.repository.js';
+import {
+  toMedicalSummaryResponse,
+  toRestrictedMedicalSummaryResponse,
+} from '../medical/medical-assessment.response.js';
+import type { StageListing } from './application-stages.service.js';
 import { effectiveApplicability } from './stage-rules.js';
 
 /**
  * Stages in display order: shared stages and each class's stages by the
  * catalogue order, classes by their catalogue order.
  */
-export function toStagesResponse(stages: StageView[]) {
+export function toStagesResponse(
+  { stages, medical }: StageListing,
+  /** Full medical summary only with MEDICAL_ASSESSMENTS_VIEW. */
+  withMedicalDetails: boolean,
+) {
   const order = Object.keys(STAGE_CATALOG);
   const sorted = [...stages].sort(
     (a, b) =>
@@ -42,6 +50,16 @@ export function toStagesResponse(stages: StageView[]) {
       determinedAt: s.determinedAt,
       determinationNotes: s.determinationNotes,
       determinations: s.determinations,
+      // The medical stage's derived progress summary (no medical details).
+      ...(s.stageType === 'MEDICAL_ASSESSMENT'
+        ? {
+            medical: !medical
+              ? null
+              : withMedicalDetails
+                ? toMedicalSummaryResponse(medical)
+                : toRestrictedMedicalSummaryResponse(medical),
+          }
+        : {}),
     })),
   };
 }

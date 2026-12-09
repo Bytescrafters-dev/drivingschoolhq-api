@@ -31,6 +31,10 @@ export const TenantPermission = {
   STUDENT_ID_PRINT: 'STUDENT_ID_PRINT',
   /** Identify an application by its Student Training ID QR or number. */
   APPLICATIONS_SCAN: 'APPLICATIONS_SCAN',
+  /** See medical assessments: certificates, outcomes, restrictions, history. */
+  MEDICAL_ASSESSMENTS_VIEW: 'MEDICAL_ASSESSMENTS_VIEW',
+  /** Schedule, record, cancel and correct medical assessments. */
+  MEDICAL_ASSESSMENTS_MANAGE: 'MEDICAL_ASSESSMENTS_MANAGE',
   /** See an application's package price, payments and financial history. */
   APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
   /** Record payments received (including the advance at creation). */

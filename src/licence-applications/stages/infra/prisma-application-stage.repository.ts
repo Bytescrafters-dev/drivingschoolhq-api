@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import type {
+  ApplicationStageType,
+  StageProgressStatus,
+} from '../../../generated/prisma/enums.js';
 import { TransactionManager } from '../../../prisma/transaction-manager.js';
 import type {
   ApplicationStageRepository,
@@ -41,6 +45,24 @@ export class PrismaApplicationStageRepository implements ApplicationStageReposit
         determinationNotes: true,
       },
     });
+  }
+
+  async setProgress(
+    tenantId: string,
+    applicationId: string,
+    stageType: ApplicationStageType,
+    progressStatus: StageProgressStatus,
+  ): Promise<number> {
+    const { count } = await this.tx.client.applicationStage.updateMany({
+      where: {
+        tenantId,
+        applicationId,
+        stageType,
+        progressStatus: { not: progressStatus },
+      },
+      data: { progressStatus },
+    });
+    return count;
   }
 
   async setResolution(

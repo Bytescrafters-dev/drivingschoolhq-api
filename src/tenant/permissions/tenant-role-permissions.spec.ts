@@ -112,4 +112,21 @@ describe('tenant role permissions', () => {
       [...desk, TenantRole.INSTRUCTOR].sort(),
     );
   });
+
+  it('keeps medical records to front-office roles (instructors and accountants see only the stage)', () => {
+    const allowed = Object.values(TenantRole).filter((role) =>
+      tenantRoleHasPermissions(role, [
+        TenantPermission.MEDICAL_ASSESSMENTS_VIEW,
+        TenantPermission.MEDICAL_ASSESSMENTS_MANAGE,
+      ]),
+    );
+    expect(allowed.sort()).toEqual(
+      [
+        TenantRole.ADMIN,
+        TenantRole.BRANCH_MANAGER,
+        TenantRole.FRONT_DESK,
+        TenantRole.OWNER,
+      ].sort(),
+    );
+  });
 });

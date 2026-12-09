@@ -9,7 +9,10 @@ import {
 import type { PublishedConfiguration } from '../../platform/regulatory/published-configuration.js';
 import { TransactionManager } from '../../prisma/transaction-manager.js';
 import type { SignedUrl } from '../../storage/interfaces/object-storage.js';
-import { StorageService } from '../../storage/storage.service.js';
+import {
+  StorageService,
+  type VerifiedUpload,
+} from '../../storage/storage.service.js';
 import { TenantAuditAction } from '../../tenant/audit/common/tenant-audit-action.js';
 import type { AuthenticatedTenantUser } from '../../tenant/auth/interfaces/authenticated-tenant-user.js';
 import {
@@ -164,30 +167,13 @@ export class ApplicationDocumentsService {
             id,
             documentId,
           );
-          await this.storage.markAvailable(actor.tenantId, verified);
-          await this.documents.setFile(actor.tenantId, id, documentId, {
-            fileId,
-            at: this.clock.now(),
-            byTenantUserId: actor.id,
-          });
-          await this.documents.addEvent({
-            tenantId: actor.tenantId,
-            applicationId: id,
-            documentId,
-            kind: ApplicationDocumentEventKind.FILE_ATTACHED,
-            fileId,
-            actorTenantUserId: actor.id,
-          });
-          await this.access.record(actor, application.branchId, id, meta, {
-            action:
-              TenantAuditAction.LICENCE_APPLICATION_DOCUMENT_FILE_ATTACHED,
-            metadata: {
-              documentId,
-              label: document.label,
-              fileId,
-              previousFileId: document.fileId,
-            },
-          });
+          await this.attachWithinTransaction(
+            actor,
+            application,
+            document,
+            verified,
+            meta,
+          );
         }),
     );
     return this.documents.listViews(actor.tenantId, id);
@@ -343,6 +329,110 @@ export class ApplicationDocumentsService {
       });
     });
     return this.documents.listViews(actor.tenantId, id);
+  }
+
+  // -- used by other application modules (e.g. medical) ------------------------
+
+  /**
+   * The current checklist item generated for a configured document type
+   * (e.g. MEDICAL_CERTIFICATE), found by the pinned requirement's type code,
+   * never by label. Null when the version doesn't configure it. Inside the
+   * caller's transaction, with the application locked.
+   */
+  async configuredItem(
+    application: LockedApplication,
+    documentTypeCode: string,
+  ): Promise<DocumentRow | null> {
+    const version = await this.access.pinnedVersion(application);
+    const requirement = version.documentRequirements.find(
+      (r) => r.documentType.code === documentTypeCode,
+    );
+    if (!requirement) return null;
+    const document = (
+      await this.documents.list(application.tenantId, application.id)
+    ).find((d) => d.documentRequirementId === requirement.id);
+    return document && !document.removedAt ? document : null;
+  }
+
+  /**
+   * Marks the item collected (inside the caller's transaction). Already
+   * collected: nothing changes, as with the checklist action.
+   */
+  async collectWithinTransaction(
+    actor: AuthenticatedTenantUser,
+    application: LockedApplication,
+    document: DocumentRow,
+    notes: string | null,
+    meta: RequestMeta,
+  ): Promise<void> {
+    if (document.collectedAt !== null) return;
+    await this.documents.setCollection(
+      actor.tenantId,
+      application.id,
+      document.id,
+      { at: this.clock.now(), byTenantUserId: actor.id, notes },
+    );
+    await this.documents.addEvent({
+      tenantId: actor.tenantId,
+      applicationId: application.id,
+      documentId: document.id,
+      kind: ApplicationDocumentEventKind.COLLECTED,
+      notes,
+      actorTenantUserId: actor.id,
+    });
+    await this.access.record(
+      actor,
+      application.branchId,
+      application.id,
+      meta,
+      {
+        action: TenantAuditAction.LICENCE_APPLICATION_DOCUMENT_COLLECTED,
+        metadata: { documentId: document.id, label: document.label },
+      },
+    );
+  }
+
+  /**
+   * Records a verified upload as the item's current scan (inside the
+   * caller's transaction; StorageService.attach ran before it). The previous
+   * scan stays in the history.
+   */
+  async attachWithinTransaction(
+    actor: AuthenticatedTenantUser,
+    application: LockedApplication,
+    document: DocumentRow,
+    verified: VerifiedUpload,
+    meta: RequestMeta,
+  ): Promise<void> {
+    await this.storage.markAvailable(actor.tenantId, verified);
+    await this.documents.setFile(actor.tenantId, application.id, document.id, {
+      fileId: verified.fileId,
+      at: this.clock.now(),
+      byTenantUserId: actor.id,
+    });
+    await this.documents.addEvent({
+      tenantId: actor.tenantId,
+      applicationId: application.id,
+      documentId: document.id,
+      kind: ApplicationDocumentEventKind.FILE_ATTACHED,
+      fileId: verified.fileId,
+      actorTenantUserId: actor.id,
+    });
+    await this.access.record(
+      actor,
+      application.branchId,
+      application.id,
+      meta,
+      {
+        action: TenantAuditAction.LICENCE_APPLICATION_DOCUMENT_FILE_ATTACHED,
+        metadata: {
+          documentId: document.id,
+          label: document.label,
+          fileId: verified.fileId,
+          previousFileId: document.fileId,
+        },
+      },
+    );
   }
 
   // -- helpers --------------------------------------------------------------

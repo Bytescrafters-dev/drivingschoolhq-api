@@ -17,6 +17,7 @@ const facts = (over: Partial<EligibilityFacts> = {}): EligibilityFacts => ({
   existingLicence: null,
   requestedClasses: [B],
   dmtApplicationDate: null,
+  medicalCertificates: new Map(),
   ...over,
 });
 
@@ -200,11 +201,112 @@ describe('eligibility evaluators', () => {
     });
   });
 
-  it('marks permit and medical rules as not yet applicable', () => {
+  describe('medical certificate age', () => {
+    const age = rule({
+      ruleType: 'MAXIMUM_MEDICAL_CERTIFICATE_AGE',
+      parameters: { months: 6 },
+      evaluationPoint: 'MEDICAL_ASSESSMENT',
+    });
+    const cert = (issued: string | null, expiry: string | null = null) => ({
+      issuedDate: issued ? d(issued) : null,
+      expiryDate: expiry ? d(expiry) : null,
+    });
+    const withCerts = (
+      certs: [string, ReturnType<typeof cert> | null][],
+      over: Partial<EligibilityFacts> = {},
+    ) =>
+      facts({
+        requestedClasses: [B, C1],
+        medicalCertificates: new Map(certs),
+        ...over,
+      });
+
+    it('is not yet applicable until a result is recorded', () => {
+      expect(one(age, withCerts([])).outcome).toBe('NOT_YET_APPLICABLE');
+    });
+
+    it('is unknown when a class or the issue date is missing', () => {
+      expect(one(age, withCerts([[B.id, cert('2026-11-01')]])).outcome).toBe(
+        'UNKNOWN',
+      );
+      expect(
+        one(
+          age,
+          withCerts([
+            [B.id, cert(null)],
+            [C1.id, cert('2026-11-01')],
+          ]),
+        ).outcome,
+      ).toBe('UNKNOWN');
+    });
+
+    it('checks the oldest certificate against the DMT date, with calendar months', () => {
+      const both = (dmt: string) =>
+        one(
+          age,
+          withCerts(
+            [
+              [B.id, cert('2026-08-31')],
+              [C1.id, cert('2026-10-01')],
+            ],
+            { dmtApplicationDate: d(dmt) },
+          ),
+        );
+      // 31 Aug + 6 months = 28 Feb (month-end clamp), not +180 days.
+      expect(both('2027-02-28')).toMatchObject({
+        outcome: 'MET',
+        observed: {
+          certificateIssuedDate: '2026-08-31',
+          indicativeLatestSubmissionDate: '2027-02-28',
+          recordedExpiryDate: null,
+        },
+      });
+      expect(both('2027-03-01').outcome).toBe('NOT_MET');
+    });
+
+    it('waits for the DMT date (no preview against today), and honours a recorded expiry', () => {
+      const certs: [string, ReturnType<typeof cert>][] = [
+        [B.id, cert('2026-11-01', '2026-12-01')],
+        [C1.id, cert('2026-11-01')],
+      ];
+      expect(one(age, withCerts(certs))).toMatchObject({
+        outcome: 'UNKNOWN',
+        observed: {
+          indicativeLatestSubmissionDate: '2027-05-01',
+          recordedExpiryDate: '2026-12-01',
+        },
+      });
+      expect(
+        one(age, withCerts(certs, { dmtApplicationDate: d('2026-12-02') }))
+          .outcome,
+      ).toBe('NOT_MET');
+    });
+
+    it('scopes a class rule to that class only', () => {
+      const scoped = { ...age, vehicleClasses: [C1] };
+      const f = withCerts([[C1.id, cert('2026-11-01')]], {
+        dmtApplicationDate: d('2026-12-01'),
+      });
+      expect(one(scoped, f).outcome).toBe('MET');
+    });
+
+    it('keeps the fingerprint independent of the clock and of class order', () => {
+      const f = withCerts([
+        [B.id, cert('2026-11-01')],
+        [C1.id, cert('2026-11-01')],
+      ]);
+      const fp = one(age, f).fingerprint;
+      expect(one(age, { ...f, today: d('2027-09-01') }).fingerprint).toBe(fp);
+      expect(one(age, { ...f, requestedClasses: [C1, B] }).fingerprint).toBe(
+        fp,
+      );
+    });
+  });
+
+  it('marks permit rules as not yet applicable', () => {
     for (const ruleType of [
       'MINIMUM_PERMIT_HOLDING_PERIOD',
       'MAXIMUM_PERMIT_VALIDITY',
-      'MAXIMUM_MEDICAL_CERTIFICATE_AGE',
     ] as const) {
       expect(
         one(rule({ ruleType, parameters: { months: 3 } }), facts()).outcome,

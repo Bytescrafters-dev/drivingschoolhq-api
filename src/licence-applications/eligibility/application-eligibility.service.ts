@@ -7,6 +7,7 @@ import { ApplicationVehicleClassStatus } from '../../generated/prisma/enums.js';
 import type { PublishedConfiguration } from '../../platform/regulatory/published-configuration.js';
 import { RegulatoryConfigReader } from '../../platform/regulatory/regulatory-config-reader.service.js';
 import { TransactionManager } from '../../prisma/transaction-manager.js';
+import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { VehicleClassCatalogService } from '../../reference-data/vehicle-classes/vehicle-class-catalog.service.js';
 import { TenantAuditAction } from '../../tenant/audit/common/tenant-audit-action.js';
 import type { AuthenticatedTenantUser } from '../../tenant/auth/interfaces/authenticated-tenant-user.js';
@@ -80,6 +81,7 @@ export class ApplicationEligibilityService {
     private readonly access: ApplicationAccess,
     private readonly config: RegulatoryConfigReader,
     private readonly classes: VehicleClassCatalogService,
+    private readonly medical: MedicalProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -309,6 +311,17 @@ export class ApplicationEligibilityService {
           code: catalogue.get(r.vehicleClassId)!.code,
         })),
       dmtApplicationDate: subject.dmtApplicationDate,
+      medicalCertificates: new Map(
+        (await this.medical.state(tenantId, subject.id)).coverage.map((c) => [
+          c.vehicleClassId,
+          c.current
+            ? {
+                issuedDate: c.current.certificateIssuedDate,
+                expiryDate: c.current.certificateExpiryDate,
+              }
+            : null,
+        ]),
+      ),
     };
   }
 }

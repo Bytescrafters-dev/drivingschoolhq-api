@@ -28,7 +28,15 @@ import {
   type StageRow,
   type StageView,
 } from './interfaces/application-stage.repository.js';
+import type { MedicalStageSummary } from '../medical/domain/medical-summary.js';
+import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { plannedStages, theoryFollowing } from './stage-rules.js';
+
+/** An application's stages, with derived summaries for implemented stages. */
+export interface StageListing {
+  stages: StageView[];
+  medical: MedicalStageSummary | null;
+}
 
 export interface StageDeterminationInput {
   applicability: 'REQUIRED' | 'EXEMPT';
@@ -55,13 +63,17 @@ export class ApplicationStagesService {
     @Inject(LICENCE_APPLICATION_REPOSITORY)
     private readonly applications: LicenceApplicationRepository,
     private readonly access: ApplicationAccess,
+    private readonly medical: MedicalProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  async list(actor: AuthenticatedTenantUser, id: string): Promise<StageView[]> {
-    await this.access.readable(actor, id);
-    return this.stages.listViews(actor.tenantId, id);
+  async list(
+    actor: AuthenticatedTenantUser,
+    id: string,
+  ): Promise<StageListing> {
+    const application = await this.access.readable(actor, id);
+    return this.listing(actor.tenantId, id, application.version.id);
   }
 
   /** Creates the stages a new application needs (caller's transaction). */
@@ -160,7 +172,7 @@ export class ApplicationStagesService {
     stageId: string,
     input: StageDeterminationInput,
     meta: RequestMeta,
-  ): Promise<StageView[]> {
+  ): Promise<StageListing> {
     const notes = input.notes.trim();
     if (!notes) {
       throw new AppError(
@@ -169,7 +181,7 @@ export class ApplicationStagesService {
         'Record how the requirement was confirmed',
       );
     }
-    await this.tx.run(async () => {
+    const versionId = await this.tx.run(async () => {
       const application = await this.access.lockWritable(actor, id);
       assertStatus(application, OPEN_STATUSES);
       const all = await this.stages.list(actor.tenantId, id);
@@ -211,7 +223,7 @@ export class ApplicationStagesService {
         stage.resolvedApplicability === input.applicability &&
         stage.determinationNotes === notes
       ) {
-        return;
+        return application.applicationTypeVersionId;
       }
       const now = this.clock.now();
       await this.resolve(actor, id, stage, {
@@ -248,8 +260,21 @@ export class ApplicationStagesService {
           ...(theory ? { theoryTraining: theory } : {}),
         },
       });
+      return application.applicationTypeVersionId;
     });
-    return this.stages.listViews(actor.tenantId, id);
+    return this.listing(actor.tenantId, id, versionId);
+  }
+
+  /** The stages plus the medical stage's derived summary (outside transactions). */
+  private async listing(
+    tenantId: string,
+    id: string,
+    versionId: string,
+  ): Promise<StageListing> {
+    return {
+      stages: await this.stages.listViews(tenantId, id),
+      medical: await this.medical.summary(tenantId, id, versionId),
+    };
   }
 
   private async resolve(

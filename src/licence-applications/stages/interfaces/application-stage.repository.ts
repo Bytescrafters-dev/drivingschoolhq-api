@@ -81,6 +81,16 @@ export interface ApplicationStageRepository {
     stageId: string,
     resolution: StageResolution | null,
   ): Promise<void>;
+  /**
+   * Sets the progress of the application's stages of one type (derived by
+   * the module that owns that stage, e.g. medical). Returns rows changed.
+   */
+  setProgress(
+    tenantId: string,
+    applicationId: string,
+    stageType: ApplicationStageType,
+    progressStatus: StageProgressStatus,
+  ): Promise<number>;
   addDetermination(input: {
     tenantId: string;
     applicationId: string;

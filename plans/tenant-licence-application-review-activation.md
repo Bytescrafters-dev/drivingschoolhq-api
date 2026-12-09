@@ -242,3 +242,12 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
 - Marking any stage in progress or completed (later chunks: theory training, medical, tests,
   permits).
 - The document checklist (9E) and the Student Training ID / QR (9F).
+
+---
+
+## Chunk 10 update: medical stage
+
+- `GET …/stages`: the `MEDICAL_ASSESSMENT` item has a `medical` summary, and its `progressStatus`
+  is now derived from medical records (PENDING / IN_PROGRESS / COMPLETED). See
+  `plans/tenant-licence-application-medical.md` §2.
+- The `MEDICAL_RECENCY` guideline evaluates recorded certificates (same doc §5).

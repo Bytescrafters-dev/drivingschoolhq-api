@@ -180,6 +180,34 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
     }
   }
 
+  async classAdditions(
+    tenantId: string,
+    applicationId: string,
+  ): Promise<Map<string, Date>> {
+    const lines = await this.tx.client.applicationClassAmendmentLine.findMany({
+      where: { tenantId, applicationId, action: 'ADD' },
+      select: { amendmentId: true, applicationVehicleClassId: true },
+    });
+    if (lines.length === 0) return new Map();
+    const amendments = await this.tx.client.applicationClassAmendment.findMany({
+      where: {
+        tenantId,
+        applicationId,
+        id: { in: [...new Set(lines.map((l) => l.amendmentId))] },
+      },
+      select: { id: true, createdAt: true },
+    });
+    const at = new Map(amendments.map((a) => [a.id, a.createdAt]));
+    const latest = new Map<string, Date>();
+    for (const line of lines) {
+      const when = at.get(line.amendmentId)!;
+      const seen = latest.get(line.applicationVehicleClassId);
+      if (!seen || when > seen)
+        latest.set(line.applicationVehicleClassId, when);
+    }
+    return latest;
+  }
+
   async createClassAmendment(input: NewClassAmendment): Promise<string> {
     const { lines, priceRevisionId, ...rest } = input;
     const client = this.tx.client;

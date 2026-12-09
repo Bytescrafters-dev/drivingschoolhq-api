@@ -35,6 +35,11 @@ import { ApplicationEligibilityController } from './eligibility/application-elig
 import { ApplicationEligibilityService } from './eligibility/application-eligibility.service.js';
 import { PrismaEligibilityAcknowledgementRepository } from './eligibility/infra/prisma-eligibility-acknowledgement.repository.js';
 import { ELIGIBILITY_ACKNOWLEDGEMENT_REPOSITORY } from './eligibility/interfaces/eligibility-acknowledgement.repository.js';
+import { PrismaMedicalAssessmentRepository } from './medical/infra/prisma-medical-assessment.repository.js';
+import { MEDICAL_ASSESSMENT_REPOSITORY } from './medical/interfaces/medical-assessment.repository.js';
+import { MedicalAssessmentsController } from './medical/medical-assessments.controller.js';
+import { MedicalAssessmentsService } from './medical/medical-assessments.service.js';
+import { MedicalProgressService } from './medical/medical-progress.service.js';
 import { StudentIdController } from './student-id/student-id.controller.js';
 import { StudentIdService } from './student-id/student-id.service.js';
 import { ApplicationStagesController } from './stages/application-stages.controller.js';
@@ -47,7 +52,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * (package price, payments, closure) and class amendments. Depends on
  * customers (never the reverse) and reads the global regulatory
  * configuration through RegulatoryConfigReader only. Also the Student
- * Training ID (print data and scan lookup). Customer finances here
+ * Training ID (print data and scan lookup)
+ * and medical assessments (Chunk 10). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -74,6 +80,7 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationEligibilityController,
     ApplicationDocumentsController,
     StudentIdController,
+    MedicalAssessmentsController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -85,6 +92,12 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationEligibilityService,
     ApplicationDocumentsService,
     StudentIdService,
+    MedicalProgressService,
+    MedicalAssessmentsService,
+    {
+      provide: MEDICAL_ASSESSMENT_REPOSITORY,
+      useClass: PrismaMedicalAssessmentRepository,
+    },
     {
       provide: APPLICATION_DOCUMENT_REPOSITORY,
       useClass: PrismaApplicationDocumentRepository,

@@ -186,6 +186,14 @@ export interface ApplicationFinanceRepository {
   /** Throws REQUEST_ID_REUSED when the client request id is taken. */
   createLedgerEntry(input: NewLedgerEntry): Promise<string>;
   createClassAmendment(input: NewClassAmendment): Promise<string>;
+  /**
+   * When each requested class was last added by an amendment (classes on
+   * the application from the start have none). Lean, transaction-safe.
+   */
+  classAdditions(
+    tenantId: string,
+    applicationId: string,
+  ): Promise<Map<string, Date>>;
   createClosure(input: NewFinancialClosure): Promise<void>;
   /** Several queries: call outside transactions. */
   history(

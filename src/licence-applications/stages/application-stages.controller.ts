@@ -16,6 +16,7 @@ import {
 } from '../../tenant/auth/common/decorators.js';
 import type { AuthenticatedTenantUser } from '../../tenant/auth/interfaces/authenticated-tenant-user.js';
 import { TenantPermission } from '../../tenant/permissions/tenant-permission.js';
+import { tenantRoleHasPermissions } from '../../tenant/permissions/tenant-role-permissions.js';
 import { toStagesResponse } from './application-stage.response.js';
 import { ApplicationStagesService } from './application-stages.service.js';
 import { StageDeterminationDto } from './dto/stage-determination.dto.js';
@@ -32,7 +33,10 @@ export class ApplicationStagesController {
     @CurrentTenantUser() actor: AuthenticatedTenantUser,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
-    return toStagesResponse(await this.stages.list(actor, id));
+    return toStagesResponse(
+      await this.stages.list(actor, id),
+      canViewMedical(actor),
+    );
   }
 
   /** Records how a CONDITIONAL stage was confirmed with the DMT. */
@@ -48,6 +52,12 @@ export class ApplicationStagesController {
   ) {
     return toStagesResponse(
       await this.stages.determine(actor, id, stageId, body, meta),
+      canViewMedical(actor),
     );
   }
 }
+
+const canViewMedical = (actor: AuthenticatedTenantUser) =>
+  tenantRoleHasPermissions(actor.role, [
+    TenantPermission.MEDICAL_ASSESSMENTS_VIEW,
+  ]);

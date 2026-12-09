@@ -28,6 +28,7 @@ import {
   LicenceApplicationsService,
 } from '../applications/licence-applications.service.js';
 import { ApplicationFinancesService } from '../finances/application-finances.service.js';
+import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { ApplicationStagesService } from '../stages/application-stages.service.js';
 import {
   assertPriceAgreed,
@@ -71,6 +72,7 @@ export class ApplicationClassAmendmentsService {
     private readonly money: ApplicationFinancesService,
     private readonly core: LicenceApplicationsService,
     private readonly stages: ApplicationStagesService,
+    private readonly medical: MedicalProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -274,6 +276,9 @@ export class ApplicationClassAmendmentsService {
         application,
         version,
       );
+      // Medical coverage is per class: an added class is uncovered, a
+      // withdrawn one stops counting.
+      await this.medical.sync(actor.tenantId, id);
       // Requested classes are facts later reviews depend on.
       await this.applications.bumpRevision(actor.tenantId, id);
       await this.access.record(actor, application.branchId, id, meta, {

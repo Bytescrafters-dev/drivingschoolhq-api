@@ -33,6 +33,14 @@ export interface EligibilityFacts {
   /** Requested classes still on the application (not withdrawn). */
   requestedClasses: { id: string; code: string }[];
   dmtApplicationDate: Date | null;
+  /**
+   * The current medical result's certificate per requested class (keyed by
+   * vehicle class id); absent/null = no recorded result for the class.
+   */
+  medicalCertificates: ReadonlyMap<
+    string,
+    { issuedDate: Date | null; expiryDate: Date | null } | null
+  >;
 }
 
 export interface RuleToEvaluate {
@@ -140,12 +148,89 @@ function evaluate(
         p.qualifyingClassCodes as string[],
         facts,
       );
+    case 'MAXIMUM_MEDICAL_CERTIFICATE_AGE':
+      return certificateAge(p.months as number, facts, scopeClass);
     case 'MINIMUM_PERMIT_HOLDING_PERIOD':
     case 'MAXIMUM_PERMIT_VALIDITY':
-    case 'MAXIMUM_MEDICAL_CERTIFICATE_AGE':
-      // Needs learner-permit / medical records (later modules).
+      // Needs learner-permit records (a later module).
       return { outcome: 'NOT_YET_APPLICABLE', inputs: {} };
   }
+}
+
+/**
+ * Medical certificate age (Chunk 10): the certificate must be no older than
+ * the configured calendar months at the DMT application (the brief's
+ * submission point). A class-scoped rule uses that class's current
+ * certificate; otherwise every requested class's, the oldest issue date
+ * counting. Nothing recorded yet: NOT_YET_APPLICABLE (as before medical
+ * records existed); partly recorded, an issue date missing or no DMT date
+ * yet: UNKNOWN (with the indicative latest date when known). A recorded
+ * official expiry also applies. The indicative date is guidance, never an
+ * expiry. Never evaluated against "today", so it doesn't change by itself.
+ */
+function certificateAge(
+  months: number,
+  facts: EligibilityFacts,
+  scopeClass: { id: string; code: string } | null,
+): Result {
+  const classes = (scopeClass ? [scopeClass] : facts.requestedClasses)
+    .slice()
+    .sort((a, b) => a.code.localeCompare(b.code));
+  const certificates = classes.map(
+    (c) => facts.medicalCertificates.get(c.id) ?? null,
+  );
+  if (certificates.every((c) => c === null)) {
+    return { outcome: 'NOT_YET_APPLICABLE', inputs: {} };
+  }
+  const inputs: Record<string, unknown> = {
+    months,
+    dmtApplicationDate: isoOrNull(facts.dmtApplicationDate),
+    certificates: classes.map((c, i) => ({
+      class: c.code,
+      issuedDate: isoOrNull(certificates[i]?.issuedDate ?? null),
+      expiryDate: isoOrNull(certificates[i]?.expiryDate ?? null),
+    })),
+  };
+  if (certificates.some((c) => c === null || c.issuedDate === null)) {
+    return {
+      outcome: 'UNKNOWN',
+      observed: {
+        classesWithoutCertificateDate: certificates.filter(
+          (c) => c === null || c.issuedDate === null,
+        ).length,
+      },
+      inputs,
+    };
+  }
+  const issued = new Date(
+    Math.min(...certificates.map((c) => c!.issuedDate!.getTime())),
+  );
+  const expiries = certificates
+    .map((c) => c!.expiryDate)
+    .filter((e): e is Date => e !== null);
+  const expiry =
+    expiries.length > 0
+      ? new Date(Math.min(...expiries.map((e) => e.getTime())))
+      : null;
+  const latest = addCalendarMonths(issued, months);
+  const observed = {
+    certificateIssuedDate: toIsoDate(issued),
+    indicativeLatestSubmissionDate: toIsoDate(latest),
+    recordedExpiryDate: isoOrNull(expiry),
+  };
+  const reference = facts.dmtApplicationDate;
+  if (!reference) return { outcome: 'UNKNOWN', observed, inputs };
+  const met = reference <= latest && (expiry === null || reference <= expiry);
+  return {
+    outcome: met ? 'MET' : 'NOT_MET',
+    referenceDate: reference,
+    observed,
+    inputs,
+  };
+}
+
+function isoOrNull(date: Date | null): string | null {
+  return date ? toIsoDate(date) : null;
 }
 
 /**
