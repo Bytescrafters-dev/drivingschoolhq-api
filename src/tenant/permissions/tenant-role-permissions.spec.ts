@@ -129,4 +129,28 @@ describe('tenant role permissions', () => {
       ].sort(),
     );
   });
+
+  it('lets every role but accountants train theory; front office runs it', () => {
+    const roles = (permission: TenantPermission) =>
+      Object.values(TenantRole)
+        .filter((role) => tenantRoleHasPermissions(role, [permission]))
+        .sort();
+    const desk = [
+      TenantRole.ADMIN,
+      TenantRole.BRANCH_MANAGER,
+      TenantRole.FRONT_DESK,
+      TenantRole.OWNER,
+    ].sort();
+    expect(roles(TenantPermission.THEORY_TRAINING_TRAIN)).toEqual(
+      [...desk, TenantRole.INSTRUCTOR].sort(),
+    );
+    for (const permission of [
+      TenantPermission.THEORY_TRAINING_VIEW,
+      TenantPermission.THEORY_TRAINING_MANAGE,
+      TenantPermission.THEORY_TRAINING_RECORD,
+      TenantPermission.THEORY_TRAINING_CORRECT,
+    ]) {
+      expect(roles(permission)).toEqual(desk);
+    }
+  });
 });

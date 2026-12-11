@@ -49,6 +49,7 @@ import {
   ApplicationStagesService,
   EXISTING_LICENCE_CHANGED,
 } from '../stages/application-stages.service.js';
+import { TheoryBookingsService } from '../theory-training/theory-bookings.service.js';
 import {
   ApplicationAccess,
   applicationNotFound,
@@ -153,6 +154,7 @@ export class LicenceApplicationsService {
     private readonly finances: ApplicationFinancesService,
     private readonly stages: ApplicationStagesService,
     private readonly eligibility: ApplicationEligibilityService,
+    private readonly theoryBookings: TheoryBookingsService,
     private readonly documents: ApplicationDocumentsService,
     private readonly storage: StorageService,
     private readonly tx: TransactionManager,
@@ -691,6 +693,14 @@ export class LicenceApplicationsService {
           'Only managers can close an activated application or mark it abandoned',
         );
       }
+      // Outstanding theory bookings end with the case (shared sessions and
+      // other applicants are untouched; attended history is kept).
+      await this.theoryBookings.cancelOutstandingFor(
+        actor,
+        application,
+        `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,
+        meta,
+      );
       // Closing is not settling: the money position is recorded as it is.
       await this.finances.recordClosure(
         actor,

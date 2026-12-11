@@ -251,3 +251,9 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
   is now derived from medical records (PENDING / IN_PROGRESS / COMPLETED). See
   `plans/tenant-licence-application-medical.md` §2.
 - The `MEDICAL_RECENCY` guideline evaluates recorded certificates (same doc §5).
+
+## Chunk 11 update: written test training stage
+
+- `GET …/stages`: the `THEORY_TRAINING` item has a `theory` summary, and its `progressStatus` is
+  derived from bookings and outcomes. See `plans/tenant-theory-training.md` §4.
+- Determining the written test EXEMPT cancels outstanding theory bookings (theory follows it).

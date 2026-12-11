@@ -35,6 +35,19 @@ export const TenantPermission = {
   MEDICAL_ASSESSMENTS_VIEW: 'MEDICAL_ASSESSMENTS_VIEW',
   /** Schedule, record, cancel and correct medical assessments. */
   MEDICAL_ASSESSMENTS_MANAGE: 'MEDICAL_ASSESSMENTS_MANAGE',
+  /** Written test training: sessions, rosters, follow-ups (administrative view). */
+  THEORY_TRAINING_VIEW: 'THEORY_TRAINING_VIEW',
+  /** Create/edit/cancel sessions, assign trainers, enrol, cancel, reschedule, walk-ins. */
+  THEORY_TRAINING_MANAGE: 'THEORY_TRAINING_MANAGE',
+  /**
+   * Can be assigned as a trainer: own sessions, start/complete them (only
+   * when assigned), attendance and outcomes on them.
+   */
+  THEORY_TRAINING_TRAIN: 'THEORY_TRAINING_TRAIN',
+  /** Attendance and outcomes on any session of the branch (never start/complete). */
+  THEORY_TRAINING_RECORD: 'THEORY_TRAINING_RECORD',
+  /** Correct attendance/outcomes and reopen theory training (reason required). */
+  THEORY_TRAINING_CORRECT: 'THEORY_TRAINING_CORRECT',
   /** See an application's package price, payments and financial history. */
   APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
   /** Record payments received (including the advance at creation). */

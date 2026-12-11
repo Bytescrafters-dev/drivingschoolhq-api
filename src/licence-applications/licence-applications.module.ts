@@ -40,6 +40,17 @@ import { MEDICAL_ASSESSMENT_REPOSITORY } from './medical/interfaces/medical-asse
 import { MedicalAssessmentsController } from './medical/medical-assessments.controller.js';
 import { MedicalAssessmentsService } from './medical/medical-assessments.service.js';
 import { MedicalProgressService } from './medical/medical-progress.service.js';
+import { PrismaTheoryTrainingRepository } from './theory-training/infra/prisma-theory-training.repository.js';
+import { THEORY_TRAINING_REPOSITORY } from './theory-training/interfaces/theory-training.repository.js';
+import { ApplicationTheoryTrainingController } from './theory-training/application-theory-training.controller.js';
+import { TheoryApplicationsService } from './theory-training/theory-applications.service.js';
+import { TheoryBookingsService } from './theory-training/theory-bookings.service.js';
+import { TheoryClassroomController } from './theory-training/theory-classroom.controller.js';
+import { TheoryClassroomService } from './theory-training/theory-classroom.service.js';
+import { TheoryProgressService } from './theory-training/theory-progress.service.js';
+import { TheorySessionAccess } from './theory-training/theory-session-access.service.js';
+import { TheorySessionsController } from './theory-training/theory-sessions.controller.js';
+import { TheorySessionsService } from './theory-training/theory-sessions.service.js';
 import { StudentIdController } from './student-id/student-id.controller.js';
 import { StudentIdService } from './student-id/student-id.service.js';
 import { ApplicationStagesController } from './stages/application-stages.controller.js';
@@ -53,7 +64,7 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * customers (never the reverse) and reads the global regulatory
  * configuration through RegulatoryConfigReader only. Also the Student
  * Training ID (print data and scan lookup)
- * and medical assessments (Chunk 10). Customer finances here
+ * medical assessments (Chunk 10) and written test training (Chunk 11). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -81,6 +92,9 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationDocumentsController,
     StudentIdController,
     MedicalAssessmentsController,
+    TheorySessionsController,
+    TheoryClassroomController,
+    ApplicationTheoryTrainingController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -94,6 +108,16 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     StudentIdService,
     MedicalProgressService,
     MedicalAssessmentsService,
+    TheorySessionAccess,
+    TheorySessionsService,
+    TheoryProgressService,
+    TheoryBookingsService,
+    TheoryClassroomService,
+    TheoryApplicationsService,
+    {
+      provide: THEORY_TRAINING_REPOSITORY,
+      useClass: PrismaTheoryTrainingRepository,
+    },
     {
       provide: MEDICAL_ASSESSMENT_REPOSITORY,
       useClass: PrismaMedicalAssessmentRepository,

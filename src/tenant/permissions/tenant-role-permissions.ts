@@ -19,6 +19,15 @@ const APPLICATION_DESK = [
   P.MEDICAL_ASSESSMENTS_MANAGE,
 ] as const;
 
+/** Running written test training (front office and managers). */
+const THEORY_DESK = [
+  P.THEORY_TRAINING_VIEW,
+  P.THEORY_TRAINING_MANAGE,
+  P.THEORY_TRAINING_TRAIN,
+  P.THEORY_TRAINING_RECORD,
+  P.THEORY_TRAINING_CORRECT,
+] as const;
+
 /**
  * Application money work. Front desk and accountants hold all of it: schools
  * often run with front desk alone, so accountability comes from required
@@ -48,6 +57,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.CUSTOMERS_ADMIN,
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
+    ...THEORY_DESK,
     ...APPLICATION_FINANCE,
   ],
   [TenantRole.BRANCH_MANAGER]: [
@@ -60,13 +70,17 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.CUSTOMERS_ADMIN,
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
+    ...THEORY_DESK,
     ...APPLICATION_FINANCE,
   ],
+  // Small schools: front desk may also teach theory (the school assigns
+  // qualified people).
   [TenantRole.FRONT_DESK]: [
     P.INSTRUCTORS_VIEW,
     ...VEHICLE_WORK,
     ...CUSTOMER_DESK,
     ...APPLICATION_DESK,
+    ...THEORY_DESK,
     ...APPLICATION_FINANCE,
   ],
   [TenantRole.INSTRUCTOR]: [
@@ -75,6 +89,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.CUSTOMERS_VIEW,
     P.APPLICATIONS_VIEW,
     P.APPLICATIONS_SCAN,
+    P.THEORY_TRAINING_TRAIN,
   ],
   [TenantRole.ACCOUNTANT]: [
     P.INSTRUCTORS_VIEW,

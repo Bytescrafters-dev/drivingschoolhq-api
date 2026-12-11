@@ -15,6 +15,8 @@
   `plans/tenant-student-training-id.md`.
 - **Chunk 10:** the medical assessment (Stages tab accordion), in
   `plans/tenant-licence-application-medical.md`.
+- **Chunk 11:** written test (theory) training, in `plans/tenant-theory-training.md`. Closing an
+  application cancels its outstanding theory bookings.
 
 Backend: `src/licence-applications/`. Global configuration is managed by platform admins (see
 `platform-regulatory-configuration.md`); schools can only read the **published** configuration.
@@ -486,7 +488,7 @@ Condition **notes** and blood group are never part of an application.
 ## 8. Not yet
 
 Chunk 9 is complete (the Student Training ID is in `plans/tenant-student-training-id.md`).
-The medical assessment is Chunk 10 (`plans/tenant-licence-application-medical.md`). Training,
-written and practical tests come in later chunks.
+The medical assessment is Chunk 10 and written test training is Chunk 11
+(`plans/tenant-theory-training.md`). The official written test and practical tests come later.
 
 Activation, hold and resume are in the 9D doc.

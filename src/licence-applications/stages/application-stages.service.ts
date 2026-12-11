@@ -30,12 +30,18 @@ import {
 } from './interfaces/application-stage.repository.js';
 import type { MedicalStageSummary } from '../medical/domain/medical-summary.js';
 import { MedicalProgressService } from '../medical/medical-progress.service.js';
+import { TheoryApplicationsService } from '../theory-training/theory-applications.service.js';
+import {
+  type TheoryState,
+  TheoryProgressService,
+} from '../theory-training/theory-progress.service.js';
 import { plannedStages, theoryFollowing } from './stage-rules.js';
 
 /** An application's stages, with derived summaries for implemented stages. */
 export interface StageListing {
   stages: StageView[];
   medical: MedicalStageSummary | null;
+  theory: TheoryState | null;
 }
 
 export interface StageDeterminationInput {
@@ -64,6 +70,8 @@ export class ApplicationStagesService {
     private readonly applications: LicenceApplicationRepository,
     private readonly access: ApplicationAccess,
     private readonly medical: MedicalProgressService,
+    private readonly theoryProgress: TheoryProgressService,
+    private readonly theory: TheoryApplicationsService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -260,6 +268,9 @@ export class ApplicationStagesService {
           ...(theory ? { theoryTraining: theory } : {}),
         },
       });
+      // Theory training follows a determined written test: if it is no
+      // longer needed, its outstanding bookings are cancelled.
+      await this.theory.onApplicabilityChanged(actor, application, meta);
       return application.applicationTypeVersionId;
     });
     return this.listing(actor.tenantId, id, versionId);
@@ -274,6 +285,7 @@ export class ApplicationStagesService {
     return {
       stages: await this.stages.listViews(tenantId, id),
       medical: await this.medical.summary(tenantId, id, versionId),
+      theory: await this.theoryProgress.state(tenantId, id),
     };
   }
 

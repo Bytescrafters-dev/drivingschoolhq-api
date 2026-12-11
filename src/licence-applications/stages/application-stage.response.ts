@@ -3,6 +3,7 @@ import {
   toMedicalSummaryResponse,
   toRestrictedMedicalSummaryResponse,
 } from '../medical/medical-assessment.response.js';
+import { toTheorySummaryResponse } from '../theory-training/theory-training.response.js';
 import type { StageListing } from './application-stages.service.js';
 import { effectiveApplicability } from './stage-rules.js';
 
@@ -11,7 +12,7 @@ import { effectiveApplicability } from './stage-rules.js';
  * catalogue order, classes by their catalogue order.
  */
 export function toStagesResponse(
-  { stages, medical }: StageListing,
+  { stages, medical, theory }: StageListing,
   /** Full medical summary only with MEDICAL_ASSESSMENTS_VIEW. */
   withMedicalDetails: boolean,
 ) {
@@ -59,6 +60,10 @@ export function toStagesResponse(
                 ? toMedicalSummaryResponse(medical)
                 : toRestrictedMedicalSummaryResponse(medical),
           }
+        : {}),
+      // Written test training progress (counts and codes, no feedback).
+      ...(s.stageType === 'THEORY_TRAINING'
+        ? { theory: theory ? toTheorySummaryResponse(theory) : null }
         : {}),
     })),
   };

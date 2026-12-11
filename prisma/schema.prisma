@@ -776,6 +776,17 @@ model TenantUser {
   medicalResultsRecorded       MedicalAssessment[]                     @relation("MedicalResultRecordedBy")
   medicalAssessmentsCancelled  MedicalAssessment[]                     @relation("MedicalCancelledBy")
   medicalEvents                MedicalAssessmentEvent[]                @relation("MedicalEventActor")
+  theorySessionsTraining       TheoryTrainingSession[]                 @relation("TheorySessionTrainer")
+  theorySessionsCreated        TheoryTrainingSession[]                 @relation("TheorySessionCreatedBy")
+  theorySessionsStarted        TheoryTrainingSession[]                 @relation("TheorySessionStartedBy")
+  theorySessionsCompleted      TheoryTrainingSession[]                 @relation("TheorySessionCompletedBy")
+  theorySessionsCancelled      TheoryTrainingSession[]                 @relation("TheorySessionCancelledBy")
+  theoryEnrolments             TheoryTrainingParticipant[]             @relation("TheoryParticipantEnrolledBy")
+  theoryAttendanceRecorded     TheoryTrainingParticipant[]             @relation("TheoryParticipantAttendanceBy")
+  theoryOutcomesRecorded       TheoryTrainingParticipant[]             @relation("TheoryParticipantOutcomeBy")
+  theoryParticipantsCancelled  TheoryTrainingParticipant[]             @relation("TheoryParticipantCancelledBy")
+  theoryParticipantEvents      TheoryTrainingParticipantEvent[]        @relation("TheoryParticipantEventActor")
+  theoryReopenings             TheoryTrainingReopening[]               @relation("TheoryReopenedBy")
   finalizedLicenceApplications LicenceApplication[]                    @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
@@ -893,6 +904,7 @@ model Branch {
   registeredCustomers      Customer[]               @relation("CustomerRegisteredBranch")
   licenceApplications      LicenceApplication[]     @relation("LicenceApplicationBranch")
   applicationLedgerEntries ApplicationLedgerEntry[] @relation("ApplicationLedgerEntryBranch")
+  theoryTrainingSessions   TheoryTrainingSession[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1732,6 +1744,9 @@ model LicenceApplication {
   medicalClassResults     MedicalAssessmentClassResult[]
   medicalRestrictions     MedicalAssessmentRestriction[]
   medicalEvents           MedicalAssessmentEvent[]
+  theoryParticipants      TheoryTrainingParticipant[]
+  theoryParticipantEvents TheoryTrainingParticipantEvent[]
+  theoryReopenings        TheoryTrainingReopening[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
@@ -2106,7 +2121,9 @@ model ApplicationStage {
   determinedAt             DateTime?
   determinationNotes       String?
 
-  determinations ApplicationStageDetermination[]
+  determinations     ApplicationStageDetermination[]
+  theoryParticipants TheoryTrainingParticipant[]
+  theoryReopenings   TheoryTrainingReopening[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2432,4 +2449,200 @@ model MedicalAssessmentEvent {
   @@index([tenantId, applicationId, assessmentId, createdAt], map: "medical_events_assessment_idx")
   @@index([tenantId, actorTenantUserId])
   @@map("medical_assessment_events")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — written test (theory) training (Chunk 11)
+// =============================================================================
+
+enum TheorySessionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum TheoryAttendanceStatus {
+  PENDING
+  ATTENDED
+  ABSENT
+  CANCELLED
+}
+
+/// The school's own assessment after a class (never an exam result).
+enum TheoryTrainingOutcome {
+  SUFFICIENT
+  MORE_TRAINING_REQUIRED
+}
+
+enum TheoryAttendanceSource {
+  QR
+  MANUAL
+}
+
+enum TheoryParticipantEventKind {
+  ENROLLED
+  WALKED_IN
+  CANCELLED
+  ATTENDED
+  ABSENT
+  OUTCOME_RECORDED
+  ATTENDANCE_CORRECTED
+  OUTCOME_CORRECTED
+}
+
+/// A shared written-test (theory) class of a branch. Only the assigned
+/// trainer starts and completes it; the trainer, schedule and details are
+/// frozen once it starts (DB trigger). Never deleted.
+model TheoryTrainingSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  branchId         String    @db.Uuid
+  branch           Branch    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  title            String?
+  scheduledStartAt DateTime
+  scheduledEndAt   DateTime
+  actualStartAt    DateTime?
+  actualEndAt      DateTime?
+
+  trainerTenantUserId String?     @db.Uuid
+  trainer             TenantUser? @relation("TheorySessionTrainer", fields: [tenantId, trainerTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  /// Soft target only (overflow needs an acknowledgement).
+  capacity Int?
+  language PreferredLanguage?
+  location String?
+  notes    String?
+  status   TheorySessionStatus @default(SCHEDULED)
+
+  createdByTenantUserId   String      @db.Uuid
+  createdBy               TenantUser  @relation("TheorySessionCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  startedByTenantUserId   String?     @db.Uuid
+  startedBy               TenantUser? @relation("TheorySessionStartedBy", fields: [tenantId, startedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  completedByTenantUserId String?     @db.Uuid
+  completedBy             TenantUser? @relation("TheorySessionCompletedBy", fields: [tenantId, completedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  cancelledAt             DateTime?
+  cancelledByTenantUserId String?     @db.Uuid
+  cancelledBy             TenantUser? @relation("TheorySessionCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  cancellationReason      String?
+
+  participants TheoryTrainingParticipant[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@index([tenantId, branchId, status, scheduledStartAt], map: "theory_sessions_branch_schedule_idx")
+  @@index([tenantId, trainerTenantUserId, scheduledStartAt], map: "theory_sessions_trainer_idx")
+  @@index([tenantId, createdByTenantUserId])
+  @@index([tenantId, startedByTenantUserId])
+  @@index([tenantId, completedByTenantUserId])
+  @@index([tenantId, cancelledByTenantUserId])
+  @@map("theory_training_sessions")
+}
+
+/// One application booked into one session. Rows are kept: cancelled,
+/// absent and attended bookings stay; a new booking is a new row.
+model TheoryTrainingParticipant {
+  id                 String                @id @default(uuid()) @db.Uuid
+  tenantId           String                @db.Uuid
+  sessionId          String                @db.Uuid
+  session            TheoryTrainingSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict)
+  applicationId      String                @db.Uuid
+  application        LicenceApplication    @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  applicationStageId String                @db.Uuid
+  applicationStage   ApplicationStage      @relation(fields: [tenantId, applicationId, applicationStageId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "theory_participants_stage_fkey")
+  /// The application's progression cycle when booked (reopening starts a new one).
+  cycle              Int
+
+  attendanceStatus                 TheoryAttendanceStatus  @default(PENDING)
+  attendanceSource                 TheoryAttendanceSource?
+  attendedAt                       DateTime?
+  attendanceRecordedAt             DateTime?
+  attendanceRecordedByTenantUserId String?                 @db.Uuid
+  attendanceRecordedBy             TenantUser?             @relation("TheoryParticipantAttendanceBy", fields: [tenantId, attendanceRecordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "theory_participants_attendance_by_fkey")
+  absenceNotes                     String?
+
+  outcome                       TheoryTrainingOutcome?
+  feedback                      String?
+  outcomeRecordedAt             DateTime?
+  outcomeRecordedByTenantUserId String?                @db.Uuid
+  outcomeRecordedBy             TenantUser?            @relation("TheoryParticipantOutcomeBy", fields: [tenantId, outcomeRecordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "theory_participants_outcome_by_fkey")
+
+  walkIn                  Boolean     @default(false)
+  enrolledAt              DateTime    @default(now())
+  enrolledByTenantUserId  String      @db.Uuid
+  enrolledBy              TenantUser  @relation("TheoryParticipantEnrolledBy", fields: [tenantId, enrolledByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "theory_participants_enrolled_by_fkey")
+  cancelledAt             DateTime?
+  cancelledByTenantUserId String?     @db.Uuid
+  cancelledBy             TenantUser? @relation("TheoryParticipantCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "theory_participants_cancelled_by_fkey")
+  cancellationReason      String?
+
+  rescheduledFromParticipantId String?                    @db.Uuid
+  rescheduledFrom              TheoryTrainingParticipant? @relation("TheoryParticipantReschedule", fields: [tenantId, rescheduledFromParticipantId], references: [tenantId, id], onDelete: Restrict, map: "theory_participants_rescheduled_from_fkey")
+  rescheduledTo                TheoryTrainingParticipant? @relation("TheoryParticipantReschedule")
+  clientRequestId              String?                    @db.Uuid
+
+  events TheoryTrainingParticipantEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, rescheduledFromParticipantId], map: "theory_participants_rescheduled_from_key")
+  @@unique([tenantId, clientRequestId], map: "theory_participants_request_key")
+  @@index([tenantId, applicationId, createdAt], map: "theory_participants_application_idx")
+  @@index([tenantId, sessionId, attendanceStatus], map: "theory_participants_session_idx")
+  @@index([tenantId, applicationId, applicationStageId], map: "theory_participants_stage_idx")
+  @@index([tenantId, attendanceRecordedByTenantUserId], map: "theory_participants_attendance_by_idx")
+  @@index([tenantId, outcomeRecordedByTenantUserId], map: "theory_participants_outcome_by_idx")
+  @@index([tenantId, enrolledByTenantUserId], map: "theory_participants_enrolled_by_idx")
+  @@index([tenantId, cancelledByTenantUserId], map: "theory_participants_cancelled_by_idx")
+  @@map("theory_training_participants")
+}
+
+/// History of a booking (append-only): every change keeps its old values.
+model TheoryTrainingParticipantEvent {
+  id                String                     @id @default(uuid()) @db.Uuid
+  tenantId          String                     @db.Uuid
+  applicationId     String                     @db.Uuid
+  application       LicenceApplication         @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  participantId     String                     @db.Uuid
+  participant       TheoryTrainingParticipant  @relation(fields: [tenantId, participantId], references: [tenantId, id], onDelete: Restrict, map: "theory_participant_events_participant_fkey")
+  kind              TheoryParticipantEventKind
+  fromAttendance    TheoryAttendanceStatus?
+  toAttendance      TheoryAttendanceStatus?
+  outcome           TheoryTrainingOutcome?
+  /// The feedback recorded with this outcome (kept: corrections never lose it).
+  feedback          String?
+  notes             String?
+  actorTenantUserId String                     @db.Uuid
+  actor             TenantUser                 @relation("TheoryParticipantEventActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "theory_participant_events_actor_fkey")
+  createdAt         DateTime                   @default(now())
+
+  @@index([tenantId, participantId, createdAt], map: "theory_participant_events_participant_idx")
+  @@index([tenantId, applicationId], map: "theory_participant_events_application_idx")
+  @@index([tenantId, actorTenantUserId], map: "theory_participant_events_actor_idx")
+  @@map("theory_training_participant_events")
+}
+
+/// An explicit reopening of an application's theory training (append-only):
+/// starts progression cycle `cycle`; earlier outcomes never complete it.
+model TheoryTrainingReopening {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  applicationId      String             @db.Uuid
+  application        LicenceApplication @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  applicationStageId String             @db.Uuid
+  applicationStage   ApplicationStage   @relation(fields: [tenantId, applicationId, applicationStageId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "theory_reopenings_stage_fkey")
+  cycle              Int
+  reason             String
+  actorTenantUserId  String             @db.Uuid
+  actor              TenantUser         @relation("TheoryReopenedBy", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "theory_reopenings_actor_fkey")
+  createdAt          DateTime           @default(now())
+
+  @@unique([applicationId, cycle])
+  @@index([tenantId, applicationId, applicationStageId], map: "theory_reopenings_stage_idx")
+  @@index([tenantId, actorTenantUserId], map: "theory_reopenings_actor_idx")
+  @@map("theory_training_reopenings")
 }
