@@ -46,6 +46,21 @@ export interface EligibilityFacts {
     string,
     { issuedDate: Date | null; expiryDate: Date | null } | null
   >;
+  /**
+   * The current usable learner permit entitlement per requested class
+   * (keyed by vehicle class id); absent/null = none recorded (Chunk 13).
+   */
+  permitEntitlements?: ReadonlyMap<string, PermitEntitlementFact | null>;
+}
+
+export interface PermitEntitlementFact {
+  /** Recognised learner-period start; null while continuity is unconfirmed. */
+  recognisedSince: Date | null;
+  /** Effective validity window (inclusive). */
+  effectiveFrom: Date;
+  effectiveUntil: Date;
+  permitIssuedDate: Date;
+  permitExpiryDate: Date;
 }
 
 export interface RuleToEvaluate {
@@ -156,10 +171,155 @@ function evaluate(
     case 'MAXIMUM_MEDICAL_CERTIFICATE_AGE':
       return certificateAge(p.months as number, facts, scopeClass);
     case 'MINIMUM_PERMIT_HOLDING_PERIOD':
+      return permitHolding(
+        rule.evaluationPoint,
+        p.months as number,
+        facts,
+        scopeClass,
+      );
     case 'MAXIMUM_PERMIT_VALIDITY':
-      // Needs learner-permit records (a later module).
-      return { outcome: 'NOT_YET_APPLICABLE', inputs: {} };
+      return permitValidity(
+        rule.evaluationPoint,
+        p.months as number,
+        facts,
+        scopeClass,
+      );
   }
+}
+
+/** The classes a permit rule looks at, with their recorded entitlement. */
+function permitScope(
+  facts: EligibilityFacts,
+  scopeClass: { id: string; code: string } | null,
+): { code: string; permit: PermitEntitlementFact | null }[] {
+  return (scopeClass ? [scopeClass] : facts.requestedClasses)
+    .slice()
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((c) => ({
+      code: c.code,
+      permit: facts.permitEntitlements?.get(c.id) ?? null,
+    }));
+}
+
+/**
+ * Learner permit holding period (Chunk 13): calendar months from each
+ * class's recognised learner-period start (never the last-added class's
+ * date for all classes); an application-wide rule needs every class's.
+ * Nothing recorded: NOT_YET_APPLICABLE (unchanged from before permits
+ * existed). Checked only at a proposed practical test date; otherwise a
+ * labelled earliest-date preview. An unconfirmed start is UNKNOWN.
+ */
+function permitHolding(
+  point: EligibilityEvaluationPoint,
+  months: number,
+  facts: EligibilityFacts,
+  scopeClass: { id: string; code: string } | null,
+): Result {
+  const scope = permitScope(facts, scopeClass);
+  if (scope.every((s) => s.permit === null)) {
+    return { outcome: 'NOT_YET_APPLICABLE', inputs: {} };
+  }
+  const { date, due } = referenceDateFor(point, facts);
+  const inputs = {
+    months,
+    since: scope.map(
+      (s) => `${s.code}:${s.permit ? iso(s.permit.recognisedSince) : 'none'}`,
+    ),
+    at: iso(date),
+  };
+  const starts = scope.map((s) => s.permit?.recognisedSince ?? null);
+  const known = starts.every((d): d is Date => d !== null);
+  const earliestDate = known
+    ? starts
+        .map((d) => addCalendarMonths(d, months))
+        .reduce((a, b) => (a >= b ? a : b))
+    : null;
+  const observed = {
+    classesWithoutRecognisedStart: starts.filter((d) => d === null).length,
+  };
+  if (!due || !date) {
+    return { outcome: 'NOT_YET_APPLICABLE', earliestDate, observed, inputs };
+  }
+  if (!earliestDate) {
+    return { outcome: 'UNKNOWN', referenceDate: date, observed, inputs };
+  }
+  return {
+    outcome: earliestDate <= date ? 'MET' : 'NOT_MET',
+    referenceDate: date,
+    earliestDate,
+    observed,
+    inputs,
+  };
+}
+
+/**
+ * Learner permit validity (Chunk 13). At LEARNER_PERMIT: the recorded
+ * document validity should not exceed the configured maximum (NOT_MET is a
+ * data review: the recorded expiry stays authoritative). At a proposed
+ * practical test date: the date must fall within every class's effective
+ * window (inclusive).
+ */
+function permitValidity(
+  point: EligibilityEvaluationPoint,
+  months: number,
+  facts: EligibilityFacts,
+  scopeClass: { id: string; code: string } | null,
+): Result {
+  const scope = permitScope(facts, scopeClass);
+  if (scope.every((s) => s.permit === null)) {
+    return { outcome: 'NOT_YET_APPLICABLE', inputs: {} };
+  }
+  const missing = scope.some((s) => s.permit === null);
+  if (point === 'LEARNER_PERMIT') {
+    const recorded = scope.filter(
+      (s): s is { code: string; permit: PermitEntitlementFact } =>
+        s.permit !== null,
+    );
+    const inputs = {
+      months,
+      permits: recorded.map(
+        (s) =>
+          `${s.code}:${iso(s.permit.permitIssuedDate)}:${iso(s.permit.permitExpiryDate)}`,
+      ),
+      missing,
+    };
+    const exceeding = recorded.filter(
+      (s) =>
+        s.permit.permitExpiryDate >
+        addCalendarMonths(s.permit.permitIssuedDate, months),
+    );
+    return {
+      outcome: exceeding.length > 0 ? 'NOT_MET' : missing ? 'UNKNOWN' : 'MET',
+      observed: {
+        indicativeMaximumExpiryDates: recorded.map((s) => ({
+          class: s.code,
+          indicativeMaximumExpiryDate: toIsoDate(
+            addCalendarMonths(s.permit.permitIssuedDate, months),
+          ),
+          recordedExpiryDate: toIsoDate(s.permit.permitExpiryDate),
+        })),
+      },
+      inputs,
+    };
+  }
+  const { date, due } = referenceDateFor(point, facts);
+  const inputs = {
+    windows: scope.map(
+      (s) =>
+        `${s.code}:${s.permit ? `${iso(s.permit.effectiveFrom)}..${iso(s.permit.effectiveUntil)}` : 'none'}`,
+    ),
+    at: iso(date),
+  };
+  if (!due || !date) return { outcome: 'NOT_YET_APPLICABLE', inputs };
+  if (missing) return { outcome: 'UNKNOWN', referenceDate: date, inputs };
+  const within = scope.every(
+    (s) => s.permit!.effectiveFrom <= date && date <= s.permit!.effectiveUntil,
+  );
+  return {
+    outcome: within ? 'MET' : 'NOT_MET',
+    referenceDate: date,
+    inputs,
+  };
 }
 
 /**

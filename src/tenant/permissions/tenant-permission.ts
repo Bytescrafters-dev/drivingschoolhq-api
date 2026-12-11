@@ -54,6 +54,12 @@ export const TenantPermission = {
   WRITTEN_TEST_MANAGE: 'WRITTEN_TEST_MANAGE',
   /** Correct recorded results and record past exams (reason required). */
   WRITTEN_TEST_CORRECT: 'WRITTEN_TEST_CORRECT',
+  /** Learner permits: history, per-class validity/readiness, the copy. */
+  LEARNER_PERMIT_VIEW: 'LEARNER_PERMIT_VIEW',
+  /** Record permits, endorsements, subsequent permits, continuity, copies. */
+  LEARNER_PERMIT_MANAGE: 'LEARNER_PERMIT_MANAGE',
+  /** Correct, void, record official cancellation/revocation (reason required). */
+  LEARNER_PERMIT_CORRECT: 'LEARNER_PERMIT_CORRECT',
   /** See an application's package price, payments and financial history. */
   APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
   /** Record payments received (including the advance at creation). */

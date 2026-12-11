@@ -1181,7 +1181,7 @@ export class WrittenTestsService {
       'WRITTEN_TEST_REEXAMINATION_FEE',
       optional(fee.notes) ?? 'Re-examination fee after a failed written test',
       meta,
-      attemptId,
+      { writtenTestAttemptId: attemptId },
     );
   }
 

@@ -61,6 +61,15 @@ import {
   WrittenTestsController,
 } from './written-tests/written-tests.controller.js';
 import { WrittenTestsService } from './written-tests/written-tests.service.js';
+import { PrismaLearnerPermitRepository } from './learner-permits/infra/prisma-learner-permit.repository.js';
+import { LEARNER_PERMIT_REPOSITORY } from './learner-permits/interfaces/learner-permit.repository.js';
+import { LearnerPermitProgressService } from './learner-permits/learner-permit-progress.service.js';
+import { LearnerPermitReadinessService } from './learner-permits/learner-permit-readiness.service.js';
+import {
+  ApplicationLearnerPermitsController,
+  LearnerPermitsController,
+} from './learner-permits/learner-permits.controller.js';
+import { LearnerPermitsService } from './learner-permits/learner-permits.service.js';
 import { StudentIdController } from './student-id/student-id.controller.js';
 import { StudentIdService } from './student-id/student-id.service.js';
 import { ApplicationStagesController } from './stages/application-stages.controller.js';
@@ -108,6 +117,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationTheoryTrainingController,
     ApplicationWrittenTestsController,
     WrittenTestsController,
+    ApplicationLearnerPermitsController,
+    LearnerPermitsController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -131,6 +142,13 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     WrittenTestReadinessService,
     WrittenTestsService,
     WrittenTestQueueService,
+    LearnerPermitProgressService,
+    LearnerPermitReadinessService,
+    LearnerPermitsService,
+    {
+      provide: LEARNER_PERMIT_REPOSITORY,
+      useClass: PrismaLearnerPermitRepository,
+    },
     {
       provide: WRITTEN_TEST_REPOSITORY,
       useClass: PrismaWrittenTestRepository,

@@ -154,6 +154,33 @@ describe('tenant role permissions', () => {
     }
   });
 
+  it('lets office roles read learner permits; front office records them; managers correct; instructors get none', () => {
+    const roles = (permission: TenantPermission) =>
+      Object.values(TenantRole)
+        .filter((role) => tenantRoleHasPermissions(role, [permission]))
+        .sort();
+    expect(roles(TenantPermission.LEARNER_PERMIT_VIEW)).toEqual(
+      [
+        TenantRole.ACCOUNTANT,
+        TenantRole.ADMIN,
+        TenantRole.BRANCH_MANAGER,
+        TenantRole.FRONT_DESK,
+        TenantRole.OWNER,
+      ].sort(),
+    );
+    expect(roles(TenantPermission.LEARNER_PERMIT_MANAGE)).toEqual(
+      [
+        TenantRole.ADMIN,
+        TenantRole.BRANCH_MANAGER,
+        TenantRole.FRONT_DESK,
+        TenantRole.OWNER,
+      ].sort(),
+    );
+    expect(roles(TenantPermission.LEARNER_PERMIT_CORRECT)).toEqual(
+      [TenantRole.ADMIN, TenantRole.BRANCH_MANAGER, TenantRole.OWNER].sort(),
+    );
+  });
+
   it('lets every role read written tests; front office records them; managers correct', () => {
     const roles = (permission: TenantPermission) =>
       Object.values(TenantRole)

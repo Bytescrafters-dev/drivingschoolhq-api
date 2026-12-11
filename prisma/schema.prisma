@@ -793,6 +793,11 @@ model TenantUser {
   writtenTestsCancelled        WrittenTestAttempt[]                    @relation("WrittenTestCancelledBy")
   writtenTestEvents            WrittenTestAttemptEvent[]               @relation("WrittenTestEventActor")
   writtenTestAcknowledgements  WrittenTestReadinessAcknowledgement[]   @relation("WrittenTestAckActor")
+  learnerPermitsRecorded       LearnerPermit[]                         @relation("LearnerPermitRecordedBy")
+  learnerPermitStatuses        LearnerPermit[]                         @relation("LearnerPermitStatusBy")
+  learnerEntitlementsRecorded  LearnerPermitEntitlement[]              @relation("LearnerEntitlementRecordedBy")
+  learnerContinuityConfirmed   LearnerPermitEntitlement[]              @relation("LearnerEntitlementContinuityBy")
+  learnerPermitEvents          LearnerPermitEvent[]                    @relation("LearnerPermitEventActor")
   finalizedLicenceApplications LicenceApplication[]                    @relation("LicenceApplicationFinalizedBy")
 
   createdAt DateTime @default(now())
@@ -1655,6 +1660,8 @@ model StoredFile {
   applicationDocuments      ApplicationDocument[]      @relation("ApplicationDocumentFile")
   applicationDocumentEvents ApplicationDocumentEvent[] @relation("ApplicationDocumentEventFile")
   medicalCertificates       MedicalAssessment[]        @relation("MedicalCertificateFile")
+  learnerPermitCopies       LearnerPermit[]            @relation("LearnerPermitFile")
+  learnerPermitEvents       LearnerPermitEvent[]       @relation("LearnerPermitEventFile")
 
   @@unique([tenantId, id])
   @@index([status, createdAt])
@@ -1756,6 +1763,9 @@ model LicenceApplication {
   writtenTestAttempts     WrittenTestAttempt[]
   writtenTestEvents       WrittenTestAttemptEvent[]
   writtenTestAcks         WrittenTestReadinessAcknowledgement[]
+  learnerPermits          LearnerPermit[]
+  learnerEntitlements     LearnerPermitEntitlement[]
+  learnerPermitEvents     LearnerPermitEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
@@ -1868,6 +1878,7 @@ model ApplicationVehicleClass {
   stages              ApplicationStage[]
   eligibilityAcks     ApplicationEligibilityAcknowledgement[]
   medicalClassResults MedicalAssessmentClassResult[]
+  learnerEntitlements LearnerPermitEntitlement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1891,6 +1902,8 @@ enum PackagePriceReason {
   OTHER
   /// An agreed fee for another official written test after a failed one.
   WRITTEN_TEST_REEXAMINATION_FEE
+  /// An agreed fee for a replacement / extension / reissued learner permit.
+  LEARNER_PERMIT_FEE
 }
 
 /// Amounts are always positive; the type gives the direction. A REVERSAL
@@ -1946,6 +1959,10 @@ model ApplicationPackagePriceRevision {
   /// The failed written test a re-examination fee follows (that reason only).
   writtenTestAttemptId String?             @db.Uuid
   writtenTestAttempt   WrittenTestAttempt? @relation(fields: [tenantId, applicationId, writtenTestAttemptId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "package_price_revisions_written_test_fkey")
+
+  /// The subsequent learner permit a learner permit fee is for (that reason only).
+  learnerPermitId String?        @db.Uuid
+  learnerPermit   LearnerPermit? @relation(fields: [tenantId, applicationId, learnerPermitId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "package_price_revisions_learner_permit_fkey")
 
   classAmendment ApplicationClassAmendment?
   closures       ApplicationFinancialClosure[]
@@ -2140,6 +2157,7 @@ model ApplicationStage {
   theoryParticipants  TheoryTrainingParticipant[]
   theoryReopenings    TheoryTrainingReopening[]
   writtenTestAttempts WrittenTestAttempt[]
+  learnerPermits      LearnerPermit[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2821,4 +2839,212 @@ model WrittenTestReadinessAcknowledgement {
   @@index([tenantId, applicationId, attemptId], map: "written_test_acks_attempt_idx")
   @@index([tenantId, actorTenantUserId], map: "written_test_acks_actor_idx")
   @@map("written_test_readiness_acknowledgements")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — learner permits (Chunk 13)
+// Official DMT permits recorded by the school; validity is derived from the
+// dates on demand (never a stored "expired" status).
+// =============================================================================
+
+enum LearnerPermitIssuanceType {
+  INITIAL
+  ADDITIONAL_CLASS
+  EXTENSION
+  REPLACEMENT
+  REISSUE
+}
+
+/// RECORDED: in force as recorded. SUPERSEDED: officially replaced as a
+/// whole. CANCELLED / REVOKED: reported official decisions. VOIDED: entered
+/// in error (local only, never an official act).
+enum LearnerPermitStatus {
+  RECORDED
+  SUPERSEDED
+  CANCELLED
+  REVOKED
+  VOIDED
+}
+
+enum LearnerPermitEntitlementStatus {
+  RECORDED
+  SUPERSEDED
+  CANCELLED
+  REVOKED
+  VOIDED
+}
+
+/// How the recognised learner period of an entitlement is known.
+enum LearnerPeriodContinuity {
+  /// A new learner period starting on the entitlement issue date.
+  NEW_PERIOD
+  /// The DMT recognises an earlier start (confirmed, with a reference).
+  CONTINUED
+  /// Not yet confirmed: the recognised start is unknown.
+  UNCONFIRMED
+}
+
+enum LearnerPermitEventKind {
+  RECORDED
+  ENTITLEMENT_ADDED
+  SUPERSEDED
+  CONTINUITY_CONFIRMED
+  RECONFIRMED
+  STATUS_RECORDED
+  CORRECTED
+  VOIDED
+  FILE_ATTACHED
+}
+
+/// One official learner permit document of an application. Never deleted;
+/// later documents link to the one they follow.
+model LearnerPermit {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  applicationId      String             @db.Uuid
+  application        LicenceApplication @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  applicationStageId String             @db.Uuid
+  applicationStage   ApplicationStage   @relation(fields: [tenantId, applicationId, applicationStageId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "learner_permits_stage_fkey")
+
+  /// As printed (optional; may repeat across documents).
+  permitNumber  String?
+  /// Official document dates (calendar dates).
+  issuedDate    DateTime                  @db.Date
+  expiryDate    DateTime                  @db.Date
+  issuingOffice String?
+  issuanceType  LearnerPermitIssuanceType
+
+  /// The document this one follows (replacement, extension, reissue…).
+  previousPermitId String?         @db.Uuid
+  previousPermit   LearnerPermit?  @relation("LearnerPermitSuccession", fields: [tenantId, applicationId, previousPermitId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "learner_permits_previous_fkey")
+  followingPermits LearnerPermit[] @relation("LearnerPermitSuccession")
+
+  status                       LearnerPermitStatus @default(RECORDED)
+  /// Official effective date of a cancellation / revocation, when known.
+  statusEffectiveDate          DateTime?           @db.Date
+  statusReason                 String?
+  statusReference              String?
+  statusRecordedAt             DateTime?
+  statusRecordedByTenantUserId String?             @db.Uuid
+  statusRecordedBy             TenantUser?         @relation("LearnerPermitStatusBy", fields: [tenantId, statusRecordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "learner_permits_status_by_fkey")
+
+  /// Why it was recorded without a local written test pass / exemption.
+  prerequisiteReconciliationReason String?
+
+  /// Optional scan of the permit.
+  fileId String?     @db.Uuid
+  file   StoredFile? @relation("LearnerPermitFile", fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict, map: "learner_permits_file_fkey")
+  notes  String?
+
+  version         Int     @default(1)
+  clientRequestId String? @db.Uuid
+
+  recordedAt             DateTime   @default(now())
+  recordedByTenantUserId String     @db.Uuid
+  recordedBy             TenantUser @relation("LearnerPermitRecordedBy", fields: [tenantId, recordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "learner_permits_recorded_by_fkey")
+
+  entitlements LearnerPermitEntitlement[]
+  events       LearnerPermitEvent[]
+  feeRevisions ApplicationPackagePriceRevision[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, clientRequestId], map: "learner_permits_request_key")
+  @@index([tenantId, applicationId, issuedDate], map: "learner_permits_application_idx")
+  @@index([tenantId, applicationId, previousPermitId], map: "learner_permits_previous_idx")
+  @@index([tenantId, applicationId, applicationStageId], map: "learner_permits_stage_idx")
+  @@index([tenantId, fileId], map: "learner_permits_file_idx")
+  @@index([tenantId, recordedByTenantUserId], map: "learner_permits_recorded_by_idx")
+  @@index([tenantId, statusRecordedByTenantUserId], map: "learner_permits_status_by_idx")
+  @@map("learner_permits")
+}
+
+/// One requested class on one permit, with its own official dates. At most
+/// one current entitlement per application class (partial unique index).
+model LearnerPermitEntitlement {
+  id                        String                  @id @default(uuid()) @db.Uuid
+  tenantId                  String                  @db.Uuid
+  applicationId             String                  @db.Uuid
+  application               LicenceApplication      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  permitId                  String                  @db.Uuid
+  permit                    LearnerPermit           @relation(fields: [tenantId, applicationId, permitId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "learner_entitlements_permit_fkey")
+  applicationVehicleClassId String                  @db.Uuid
+  applicationVehicleClass   ApplicationVehicleClass @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "learner_entitlements_class_fkey")
+
+  entitlementIssuedDate             DateTime                @db.Date
+  entitlementExpiryDate             DateTime?               @db.Date
+  continuity                        LearnerPeriodContinuity
+  /// Start of the learner period the DMT recognises (null while UNCONFIRMED).
+  recognisedLearnerSinceDate        DateTime?               @db.Date
+  continuityReference               String?
+  continuityConfirmedAt             DateTime?
+  continuityConfirmedByTenantUserId String?                 @db.Uuid
+  continuityConfirmedBy             TenantUser?             @relation("LearnerEntitlementContinuityBy", fields: [tenantId, continuityConfirmedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "learner_entitlements_continuity_by_fkey")
+
+  /// The entitlement of the same class this one supersedes.
+  previousEntitlementId String?                   @db.Uuid
+  previousEntitlement   LearnerPermitEntitlement? @relation("LearnerEntitlementSuccession", fields: [tenantId, applicationId, applicationVehicleClassId, previousEntitlementId], references: [tenantId, applicationId, applicationVehicleClassId, id], onDelete: Restrict, map: "learner_entitlements_previous_fkey")
+  nextEntitlement       LearnerPermitEntitlement? @relation("LearnerEntitlementSuccession")
+
+  /// The designated current entitlement of its class (validity is separate).
+  isCurrent           Boolean
+  status              LearnerPermitEntitlementStatus @default(RECORDED)
+  statusEffectiveDate DateTime?                      @db.Date
+  statusRecordedAt    DateTime?
+
+  /// Restriction wording as printed on the permit, if any.
+  officialRestrictions String?
+  notes                String?
+
+  /// Last time staff confirmed it applies to its class (recording, or a
+  /// reconfirmation after the class was withdrawn and added back).
+  confirmedAt DateTime @default(now())
+
+  version                Int        @default(1)
+  recordedAt             DateTime   @default(now())
+  recordedByTenantUserId String     @db.Uuid
+  recordedBy             TenantUser @relation("LearnerEntitlementRecordedBy", fields: [tenantId, recordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "learner_entitlements_recorded_by_fkey")
+
+  events LearnerPermitEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, applicationId, applicationVehicleClassId, id], map: "learner_entitlements_class_id_key")
+  @@unique([tenantId, applicationId, applicationVehicleClassId, previousEntitlementId], map: "learner_entitlements_previous_key")
+  @@index([tenantId, applicationId, permitId], map: "learner_entitlements_permit_idx")
+  @@index([tenantId, applicationId, applicationVehicleClassId], map: "learner_entitlements_class_idx")
+  @@index([tenantId, recordedByTenantUserId], map: "learner_entitlements_recorded_by_idx")
+  @@index([tenantId, continuityConfirmedByTenantUserId], map: "learner_entitlements_continuity_by_idx")
+  @@map("learner_permit_entitlements")
+}
+
+/// History of a permit and its entitlements (append-only).
+model LearnerPermitEvent {
+  id                String                    @id @default(uuid()) @db.Uuid
+  tenantId          String                    @db.Uuid
+  applicationId     String                    @db.Uuid
+  application       LicenceApplication        @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  permitId          String                    @db.Uuid
+  permit            LearnerPermit             @relation(fields: [tenantId, applicationId, permitId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "learner_permit_events_permit_fkey")
+  entitlementId     String?                   @db.Uuid
+  entitlement       LearnerPermitEntitlement? @relation(fields: [tenantId, applicationId, entitlementId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "learner_permit_events_entitlement_fkey")
+  kind              LearnerPermitEventKind
+  previous          Json?
+  next              Json?
+  notes             String?
+  fileId            String?                   @db.Uuid
+  file              StoredFile?               @relation("LearnerPermitEventFile", fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict, map: "learner_permit_events_file_fkey")
+  actorTenantUserId String                    @db.Uuid
+  actor             TenantUser                @relation("LearnerPermitEventActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "learner_permit_events_actor_fkey")
+  createdAt         DateTime                  @default(now())
+
+  @@index([tenantId, applicationId, permitId, createdAt], map: "learner_permit_events_permit_idx")
+  @@index([tenantId, applicationId, entitlementId], map: "learner_permit_events_entitlement_idx")
+  @@index([tenantId, fileId], map: "learner_permit_events_file_idx")
+  @@index([tenantId, actorTenantUserId], map: "learner_permit_events_actor_idx")
+  @@map("learner_permit_events")
 }

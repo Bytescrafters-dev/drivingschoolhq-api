@@ -492,6 +492,7 @@ Condition **notes** and blood group are never part of an application.
 
 Chunk 9 is complete (the Student Training ID is in `plans/tenant-student-training-id.md`).
 The medical assessment is Chunk 10, written test training Chunk 11 and the official written test
-Chunk 12 (`plans/tenant-written-tests.md`). Learner permits and practical tests come later.
+Chunk 12 (`plans/tenant-written-tests.md`) and learner permits Chunk 13
+(`plans/tenant-learner-permits.md`). Training and practical tests come later.
 
 Activation, hold and resume are in the 9D doc.

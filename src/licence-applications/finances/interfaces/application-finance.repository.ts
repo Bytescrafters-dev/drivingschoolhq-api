@@ -42,6 +42,8 @@ export interface NewPriceRevision {
   agreedByTenantUserId: string;
   /** Re-examination fees: the failed written test they follow. */
   writtenTestAttemptId?: string | null;
+  /** Learner permit fees: the subsequent permit they are for. */
+  learnerPermitId?: string | null;
 }
 
 export interface NewLedgerEntry {
@@ -121,6 +123,8 @@ export interface FinancialHistoryData {
     notes: string | null;
     /** Re-examination fees: the failed written test. */
     writtenTestAttemptId: string | null;
+    /** Learner permit fees: the permit. */
+    learnerPermitId: string | null;
     agreedBy: PersonRef;
     agreedAt: Date;
   }[];
@@ -186,8 +190,16 @@ export interface ApplicationFinanceRepository {
     applicationId: string,
     id: string,
   ): Promise<LedgerEntryView | null>;
-  /** WRITTEN_TEST_FEE_ALREADY_RECORDED when the attempt already has a fee. */
+  /**
+   * WRITTEN_TEST_FEE_ALREADY_RECORDED / LEARNER_PERMIT_FEE_ALREADY_RECORDED
+   * when the attempt / permit already has a fee.
+   */
   createPriceRevision(input: NewPriceRevision): Promise<string>;
+  /** The learner permit fee revision of a permit (lean). */
+  permitFeeRevisionFor(
+    tenantId: string,
+    permitId: string,
+  ): Promise<{ id: string } | null>;
   /** The re-examination fee revision of a written test attempt (lean). */
   feeRevisionFor(
     tenantId: string,

@@ -422,3 +422,13 @@ HistoryItem = {
   follows (one per failed exam). It is created from the written test result/fee actions
   (`plans/tenant-written-tests.md` §5), raises the agreed total by the agreed amount, and is never
   a payment.
+
+## Chunk 13 update: learner permit fee
+
+- A new price revision reason `LEARNER_PERMIT_FEE` links to the learner permit it follows
+  (`learnerPermitId` in the price history; one fee per permit).
+- Only for subsequent permits (replacement, extension, reissue), either with the subsequent
+  permit or later (`plans/tenant-learner-permits.md` §2). It raises the agreed total and is never
+  a payment.
+- Correcting or voiding a permit with a fee returns `financialReviewRequired: true`; nothing is
+  reversed automatically.

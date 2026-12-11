@@ -17,6 +17,7 @@ import type {
 } from '../interfaces/application-finance.repository.js';
 
 const FEE_INDEX = 'package_price_revisions_written_test_fee_key';
+const PERMIT_FEE_INDEX = 'package_price_revisions_learner_permit_fee_key';
 const CLIENT_REQUEST_INDEX =
   'application_ledger_entries_tenantId_clientRequestId_key';
 
@@ -159,15 +160,33 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
       });
       return row.id;
     } catch (error) {
-      if (violatedUniqueIndex(error, [FEE_INDEX]) === FEE_INDEX) {
+      const index = violatedUniqueIndex(error, [FEE_INDEX, PERMIT_FEE_INDEX]);
+      if (index === FEE_INDEX) {
         throw new AppError(
           'CONFLICT',
           'WRITTEN_TEST_FEE_ALREADY_RECORDED',
           'A re-examination fee is already recorded for this exam',
         );
       }
+      if (index === PERMIT_FEE_INDEX) {
+        throw new AppError(
+          'CONFLICT',
+          'LEARNER_PERMIT_FEE_ALREADY_RECORDED',
+          'A fee is already recorded for this learner permit',
+        );
+      }
       throw error;
     }
+  }
+
+  permitFeeRevisionFor(
+    tenantId: string,
+    permitId: string,
+  ): Promise<{ id: string } | null> {
+    return this.tx.client.applicationPackagePriceRevision.findFirst({
+      where: { tenantId, learnerPermitId: permitId },
+      select: { id: true },
+    });
   }
 
   async feeRevisionFor(
@@ -308,6 +327,7 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
         reasonCode: true,
         notes: true,
         writtenTestAttemptId: true,
+        learnerPermitId: true,
         agreedBy: PERSON,
         agreedAt: true,
       },

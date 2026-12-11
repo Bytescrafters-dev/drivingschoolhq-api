@@ -265,3 +265,13 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
   `plans/tenant-written-tests.md` §3.
 - A class amendment no longer resets a confirmed conditional written test (and the theory
   training following it) once the application has a pass.
+
+## Chunk 13 update: learner permit stage
+
+- `GET …/stages`: the `LEARNER_PERMIT` item has a `learnerPermit` summary (coverage per class and
+  live attention flags for today). Its `progressStatus` follows class coverage: pending, in
+  progress, completed. Expiry never reopens it. See `plans/tenant-learner-permits.md`.
+- Determining a conditional learner permit stage EXEMPT is refused while permits are recorded
+  (`LEARNER_PERMIT_HAS_RECORDS`).
+- Class amendments re-sync it: withdrawn classes stop counting, and a class added back needs its
+  earlier entitlement reconfirmed.

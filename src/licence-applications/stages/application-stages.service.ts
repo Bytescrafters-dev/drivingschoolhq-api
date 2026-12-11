@@ -39,6 +39,10 @@ import {
   type TheoryState,
   TheoryProgressService,
 } from '../theory-training/theory-progress.service.js';
+import {
+  type LearnerPermitSummary,
+  LearnerPermitProgressService,
+} from '../learner-permits/learner-permit-progress.service.js';
 import { plannedStages, theoryFollowing } from './stage-rules.js';
 
 /** An application's stages, with derived summaries for implemented stages. */
@@ -47,6 +51,7 @@ export interface StageListing {
   medical: MedicalStageSummary | null;
   theory: TheoryState | null;
   writtenTest: WrittenTestState | null;
+  learnerPermit: LearnerPermitSummary | null;
 }
 
 export interface StageDeterminationInput {
@@ -78,6 +83,7 @@ export class ApplicationStagesService {
     private readonly theoryProgress: TheoryProgressService,
     private readonly theory: TheoryApplicationsService,
     private readonly writtenTests: WrittenTestProgressService,
+    private readonly learnerPermits: LearnerPermitProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -264,6 +270,18 @@ export class ApplicationStagesService {
           );
         }
       }
+      if (
+        stage.stageType === ApplicationStageType.LEARNER_PERMIT &&
+        input.applicability === StageApplicability.EXEMPT &&
+        (await this.learnerPermits.hasCurrent(actor.tenantId, id))
+      ) {
+        // Recorded permits say otherwise: correct or void them first.
+        throw new AppError(
+          'CONFLICT',
+          'LEARNER_PERMIT_HAS_RECORDS',
+          'This application has recorded learner permits',
+        );
+      }
       const now = this.clock.now();
       await this.resolve(actor, id, stage, {
         applicability: input.applicability,
@@ -305,6 +323,7 @@ export class ApplicationStagesService {
       // The written test's stage progress follows its (now known)
       // applicability.
       await this.writtenTests.sync(actor.tenantId, id);
+      await this.learnerPermits.sync(actor.tenantId, id);
       return application.applicationTypeVersionId;
     });
     return this.listing(actor.tenantId, id, versionId);
@@ -321,6 +340,7 @@ export class ApplicationStagesService {
       medical: await this.medical.summary(tenantId, id, versionId),
       theory: await this.theoryProgress.state(tenantId, id),
       writtenTest: await this.writtenTests.state(tenantId, id),
+      learnerPermit: await this.learnerPermits.summary(tenantId, id),
     };
   }
 

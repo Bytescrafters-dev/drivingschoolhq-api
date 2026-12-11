@@ -5,6 +5,7 @@ import {
 } from '../medical/medical-assessment.response.js';
 import { toTheorySummaryResponse } from '../theory-training/theory-training.response.js';
 import { toWrittenTestSummaryResponse } from '../written-tests/written-test.response.js';
+import { toPermitSummaryResponse } from '../learner-permits/learner-permit.response.js';
 import type { StageListing } from './application-stages.service.js';
 import { effectiveApplicability } from './stage-rules.js';
 
@@ -13,7 +14,7 @@ import { effectiveApplicability } from './stage-rules.js';
  * catalogue order, classes by their catalogue order.
  */
 export function toStagesResponse(
-  { stages, medical, theory, writtenTest }: StageListing,
+  { stages, medical, theory, writtenTest, learnerPermit }: StageListing,
   /** Full medical summary only with MEDICAL_ASSESSMENTS_VIEW. */
   withMedicalDetails: boolean,
 ) {
@@ -71,6 +72,14 @@ export function toStagesResponse(
         ? {
             writtenTest: writtenTest
               ? toWrittenTestSummaryResponse(writtenTest)
+              : null,
+          }
+        : {}),
+      // Learner permit coverage and live validity (no permit numbers).
+      ...(s.stageType === 'LEARNER_PERMIT'
+        ? {
+            learnerPermit: learnerPermit
+              ? toPermitSummaryResponse(learnerPermit)
               : null,
           }
         : {}),

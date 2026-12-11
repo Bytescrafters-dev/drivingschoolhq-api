@@ -92,6 +92,7 @@ export function toFinancialHistoryResponse(
         revisionNumber: r.revisionNumber,
         reasonCode: r.reasonCode,
         writtenTestAttemptId: r.writtenTestAttemptId,
+        learnerPermitId: r.learnerPermitId,
         previousAmount: lkr(r.previousAmount),
         agreedAmount: lkr(r.agreedAmount),
         change:

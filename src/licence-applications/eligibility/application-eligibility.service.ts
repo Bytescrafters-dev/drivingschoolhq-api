@@ -7,11 +7,13 @@ import {
   ApplicationVehicleClassStatus,
   type EligibilityEvaluationPoint,
   type EligibilityOutcome,
+  type EligibilityRuleType,
 } from '../../generated/prisma/enums.js';
 import type { PublishedConfiguration } from '../../platform/regulatory/published-configuration.js';
 import { RegulatoryConfigReader } from '../../platform/regulatory/regulatory-config-reader.service.js';
 import { TransactionManager } from '../../prisma/transaction-manager.js';
 import { MedicalProgressService } from '../medical/medical-progress.service.js';
+import { LearnerPermitProgressService } from '../learner-permits/learner-permit-progress.service.js';
 import { VehicleClassCatalogService } from '../../reference-data/vehicle-classes/vehicle-class-catalog.service.js';
 import { TenantAuditAction } from '../../tenant/audit/common/tenant-audit-action.js';
 import type { AuthenticatedTenantUser } from '../../tenant/auth/interfaces/authenticated-tenant-user.js';
@@ -63,6 +65,7 @@ export interface AcknowledgeInput {
 /** The application facts a review needs. */
 export interface GuidelineAt {
   ruleId: string;
+  ruleType: EligibilityRuleType;
   code: string;
   title: string;
   scopeKey: string;
@@ -96,6 +99,7 @@ export class ApplicationEligibilityService {
     private readonly config: RegulatoryConfigReader,
     private readonly classes: VehicleClassCatalogService,
     private readonly medical: MedicalProgressService,
+    private readonly permits: LearnerPermitProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -240,17 +244,25 @@ export class ApplicationEligibilityService {
    * The pinned version's guidelines for one evaluation point, evaluated at a
    * given (proposed) date, e.g. the written test minimum age on the exam
    * date. Advisory; nothing is stored. Lean reads (transaction-safe).
+   * `onlyVehicleClassId` narrows the facts to one requested class, so
+   * application-wide class rules (e.g. the learner period) are evaluated for
+   * that class alone.
    */
   async guidelinesAt(
     tenantId: string,
     subject: ReviewSubject,
     point: EligibilityEvaluationPoint,
     date: Date,
+    onlyVehicleClassId?: string,
   ): Promise<GuidelineAt[]> {
     const version = await this.config.publishedVersion(subject.versionId);
     if (!version) throw new Error('Pinned regulatory version missing');
+    const all = await this.factsOf(tenantId, subject);
     const facts = {
-      ...(await this.factsOf(tenantId, subject)),
+      ...all,
+      requestedClasses: onlyVehicleClassId
+        ? all.requestedClasses.filter((c) => c.id === onlyVehicleClassId)
+        : all.requestedClasses,
       eventDates: { [point]: date },
     };
     return version.eligibilityRules
@@ -268,6 +280,7 @@ export class ApplicationEligibilityService {
           facts,
         ).map((e) => ({
           ruleId: rule.id,
+          ruleType: rule.ruleType,
           code: rule.code,
           title: rule.title,
           scopeKey: e.scopeKey,
@@ -367,6 +380,10 @@ export class ApplicationEligibilityService {
           code: catalogue.get(r.vehicleClassId)!.code,
         })),
       dmtApplicationDate: subject.dmtApplicationDate,
+      permitEntitlements: await this.permits.eligibilityFacts(
+        tenantId,
+        subject.id,
+      ),
       medicalCertificates: new Map(
         (await this.medical.state(tenantId, subject.id)).coverage.map((c) => [
           c.vehicleClassId,
