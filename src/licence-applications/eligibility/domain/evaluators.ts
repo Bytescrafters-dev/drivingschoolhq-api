@@ -34,6 +34,11 @@ export interface EligibilityFacts {
   requestedClasses: { id: string; code: string }[];
   dmtApplicationDate: Date | null;
   /**
+   * Dates of not-yet-recorded events to evaluate at (e.g. a proposed written
+   * test date). Absent for guideline reviews (they stay NOT_YET_APPLICABLE).
+   */
+  eventDates?: Partial<Record<EligibilityEvaluationPoint, Date>>;
+  /**
    * The current medical result's certificate per requested class (keyed by
    * vehicle class id); absent/null = no recorded result for the class.
    */
@@ -242,6 +247,8 @@ function referenceDateFor(
   point: EligibilityEvaluationPoint,
   facts: EligibilityFacts,
 ): { date: Date | null; due: boolean } {
+  const event = facts.eventDates?.[point];
+  if (event) return { date: event, due: true };
   if (point === 'REGISTRATION') return { date: facts.today, due: true };
   if (point === 'DMT_APPLICATION') {
     return { date: facts.dmtApplicationDate, due: true };

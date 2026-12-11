@@ -48,6 +48,12 @@ export const TenantPermission = {
   THEORY_TRAINING_RECORD: 'THEORY_TRAINING_RECORD',
   /** Correct attendance/outcomes and reopen theory training (reason required). */
   THEORY_TRAINING_CORRECT: 'THEORY_TRAINING_CORRECT',
+  /** Official written tests: appointments, results, the workspace (read). */
+  WRITTEN_TEST_VIEW: 'WRITTEN_TEST_VIEW',
+  /** Schedule, reschedule, cancel, fix appointments, record attendance/results. */
+  WRITTEN_TEST_MANAGE: 'WRITTEN_TEST_MANAGE',
+  /** Correct recorded results and record past exams (reason required). */
+  WRITTEN_TEST_CORRECT: 'WRITTEN_TEST_CORRECT',
   /** See an application's package price, payments and financial history. */
   APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
   /** Record payments received (including the advance at creation). */

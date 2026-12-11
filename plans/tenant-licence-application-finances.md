@@ -415,3 +415,10 @@ HistoryItem = {
 - Reports and dashboards (daily collections, outstanding totals): the data is recorded for them,
   the endpoints come later.
 - Recording payments in a different branch from the application's branch.
+
+## Chunk 12 update: re-examination fee
+
+- A new price revision reason `WRITTEN_TEST_REEXAMINATION_FEE` links to the failed written test it
+  follows (one per failed exam). It is created from the written test result/fee actions
+  (`plans/tenant-written-tests.md` §5), raises the agreed total by the agreed amount, and is never
+  a payment.

@@ -153,4 +153,25 @@ describe('tenant role permissions', () => {
       expect(roles(permission)).toEqual(desk);
     }
   });
+
+  it('lets every role read written tests; front office records them; managers correct', () => {
+    const roles = (permission: TenantPermission) =>
+      Object.values(TenantRole)
+        .filter((role) => tenantRoleHasPermissions(role, [permission]))
+        .sort();
+    expect(roles(TenantPermission.WRITTEN_TEST_VIEW)).toEqual(
+      Object.values(TenantRole).sort(),
+    );
+    expect(roles(TenantPermission.WRITTEN_TEST_MANAGE)).toEqual(
+      [
+        TenantRole.ADMIN,
+        TenantRole.BRANCH_MANAGER,
+        TenantRole.FRONT_DESK,
+        TenantRole.OWNER,
+      ].sort(),
+    );
+    expect(roles(TenantPermission.WRITTEN_TEST_CORRECT)).toEqual(
+      [TenantRole.ADMIN, TenantRole.BRANCH_MANAGER, TenantRole.OWNER].sort(),
+    );
+  });
 });

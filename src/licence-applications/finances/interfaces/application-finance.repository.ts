@@ -40,6 +40,8 @@ export interface NewPriceRevision {
   reasonCode: PackagePriceReason;
   notes: string | null;
   agreedByTenantUserId: string;
+  /** Re-examination fees: the failed written test they follow. */
+  writtenTestAttemptId?: string | null;
 }
 
 export interface NewLedgerEntry {
@@ -117,6 +119,8 @@ export interface FinancialHistoryData {
     agreedAmount: Cents;
     reasonCode: PackagePriceReason;
     notes: string | null;
+    /** Re-examination fees: the failed written test. */
+    writtenTestAttemptId: string | null;
     agreedBy: PersonRef;
     agreedAt: Date;
   }[];
@@ -182,7 +186,17 @@ export interface ApplicationFinanceRepository {
     applicationId: string,
     id: string,
   ): Promise<LedgerEntryView | null>;
+  /** WRITTEN_TEST_FEE_ALREADY_RECORDED when the attempt already has a fee. */
   createPriceRevision(input: NewPriceRevision): Promise<string>;
+  /** The re-examination fee revision of a written test attempt (lean). */
+  feeRevisionFor(
+    tenantId: string,
+    attemptId: string,
+  ): Promise<{
+    id: string;
+    agreedAmount: Cents;
+    previousAmount: Cents | null;
+  } | null>;
   /** Throws REQUEST_ID_REUSED when the client request id is taken. */
   createLedgerEntry(input: NewLedgerEntry): Promise<string>;
   createClassAmendment(input: NewClassAmendment): Promise<string>;

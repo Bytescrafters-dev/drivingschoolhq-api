@@ -420,6 +420,18 @@ export class PrismaTheoryTrainingRepository implements TheoryTrainingRepository 
     return new Map(rows.map((r) => [r.applicationId, r._count._all]));
   }
 
+  async latestReopeningAt(
+    tenantId: string,
+    applicationId: string,
+  ): Promise<Date | null> {
+    const row = await this.tx.client.theoryTrainingReopening.findFirst({
+      where: { tenantId, applicationId },
+      select: { createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row?.createdAt ?? null;
+  }
+
   countReopenings(tenantId: string, applicationId: string): Promise<number> {
     return this.tx.client.theoryTrainingReopening.count({
       where: { tenantId, applicationId },

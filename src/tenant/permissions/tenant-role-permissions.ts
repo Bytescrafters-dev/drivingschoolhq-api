@@ -28,6 +28,9 @@ const THEORY_DESK = [
   P.THEORY_TRAINING_CORRECT,
 ] as const;
 
+/** Official written tests: front office records them; managers correct. */
+const WRITTEN_TEST_DESK = [P.WRITTEN_TEST_VIEW, P.WRITTEN_TEST_MANAGE] as const;
+
 /**
  * Application money work. Front desk and accountants hold all of it: schools
  * often run with front desk alone, so accountability comes from required
@@ -58,6 +61,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
     ...THEORY_DESK,
+    ...WRITTEN_TEST_DESK,
+    P.WRITTEN_TEST_CORRECT,
     ...APPLICATION_FINANCE,
   ],
   [TenantRole.BRANCH_MANAGER]: [
@@ -71,6 +76,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
     ...THEORY_DESK,
+    ...WRITTEN_TEST_DESK,
+    P.WRITTEN_TEST_CORRECT,
     ...APPLICATION_FINANCE,
   ],
   // Small schools: front desk may also teach theory (the school assigns
@@ -81,6 +88,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...CUSTOMER_DESK,
     ...APPLICATION_DESK,
     ...THEORY_DESK,
+    ...WRITTEN_TEST_DESK,
     ...APPLICATION_FINANCE,
   ],
   [TenantRole.INSTRUCTOR]: [
@@ -90,12 +98,14 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.APPLICATIONS_VIEW,
     P.APPLICATIONS_SCAN,
     P.THEORY_TRAINING_TRAIN,
+    P.WRITTEN_TEST_VIEW,
   ],
   [TenantRole.ACCOUNTANT]: [
     P.INSTRUCTORS_VIEW,
     ...VEHICLE_WORK,
     P.CUSTOMERS_VIEW,
     P.APPLICATIONS_VIEW,
+    P.WRITTEN_TEST_VIEW,
     ...APPLICATION_FINANCE,
   ],
 };

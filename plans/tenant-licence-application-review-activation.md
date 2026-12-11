@@ -257,3 +257,11 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
 - `GET …/stages`: the `THEORY_TRAINING` item has a `theory` summary, and its `progressStatus` is
   derived from bookings and outcomes. See `plans/tenant-theory-training.md` §4.
 - Determining the written test EXEMPT cancels outstanding theory bookings (theory follows it).
+
+## Chunk 12 update: written test stage
+
+- `GET …/stages`: the `WRITTEN_TEST` item has a `writtenTest` summary, and its `progressStatus` is
+  derived from exam appointments (completed on an effective pass). See
+  `plans/tenant-written-tests.md` §3.
+- A class amendment no longer resets a confirmed conditional written test (and the theory
+  training following it) once the application has a pass.

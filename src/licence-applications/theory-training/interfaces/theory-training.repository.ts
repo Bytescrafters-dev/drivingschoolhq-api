@@ -330,6 +330,11 @@ export interface TheoryTrainingRepository {
     tenantId: string,
     applicationIds: string[],
   ): Promise<Map<string, number>>;
+  /** When the application's theory training was last reopened (lean). */
+  latestReopeningAt(
+    tenantId: string,
+    applicationId: string,
+  ): Promise<Date | null>;
   /** Number of reopenings (current cycle = this + 1). */
   countReopenings(tenantId: string, applicationId: string): Promise<number>;
   createReopening(input: {

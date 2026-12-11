@@ -16,6 +16,7 @@ import type {
   PriceRevisionRow,
 } from '../interfaces/application-finance.repository.js';
 
+const FEE_INDEX = 'package_price_revisions_written_test_fee_key';
 const CLIENT_REQUEST_INDEX =
   'application_ledger_entries_tenantId_clientRequestId_key';
 
@@ -146,15 +147,49 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
 
   async createPriceRevision(input: NewPriceRevision): Promise<string> {
     const { previousAmount, agreedAmount, ...rest } = input;
-    const row = await this.tx.client.applicationPackagePriceRevision.create({
-      data: {
-        ...rest,
-        previousAmount: previousAmount === null ? null : money(previousAmount),
-        agreedAmount: money(agreedAmount),
-      },
-      select: { id: true },
+    try {
+      const row = await this.tx.client.applicationPackagePriceRevision.create({
+        data: {
+          ...rest,
+          previousAmount:
+            previousAmount === null ? null : money(previousAmount),
+          agreedAmount: money(agreedAmount),
+        },
+        select: { id: true },
+      });
+      return row.id;
+    } catch (error) {
+      if (violatedUniqueIndex(error, [FEE_INDEX]) === FEE_INDEX) {
+        throw new AppError(
+          'CONFLICT',
+          'WRITTEN_TEST_FEE_ALREADY_RECORDED',
+          'A re-examination fee is already recorded for this exam',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async feeRevisionFor(
+    tenantId: string,
+    attemptId: string,
+  ): Promise<{
+    id: string;
+    agreedAmount: Cents;
+    previousAmount: Cents | null;
+  } | null> {
+    const row = await this.tx.client.applicationPackagePriceRevision.findFirst({
+      where: { tenantId, writtenTestAttemptId: attemptId },
+      select: { id: true, agreedAmount: true, previousAmount: true },
     });
-    return row.id;
+    return row
+      ? {
+          id: row.id,
+          agreedAmount: centsOf(row.agreedAmount),
+          previousAmount:
+            row.previousAmount === null ? null : centsOf(row.previousAmount),
+        }
+      : null;
   }
 
   async createLedgerEntry(input: NewLedgerEntry): Promise<string> {
@@ -272,6 +307,7 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
         agreedAmount: true,
         reasonCode: true,
         notes: true,
+        writtenTestAttemptId: true,
         agreedBy: PERSON,
         agreedAt: true,
       },

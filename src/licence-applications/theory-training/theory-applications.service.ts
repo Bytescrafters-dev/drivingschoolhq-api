@@ -105,52 +105,79 @@ export class TheoryApplicationsService {
     await this.tx.run(async () => {
       await this.theory.lockScheduling(actor.tenantId);
       const application = await this.openApplication(actor, applicationId);
-      const state = await this.progress.state(actor.tenantId, application.id);
-      if (
-        !state.stage ||
-        (state.applicability !== 'REQUIRED' &&
-          state.applicability !== 'OPTIONAL')
-      ) {
-        throw new AppError(
-          'CONFLICT',
-          'THEORY_TRAINING_NOT_APPLICABLE',
-          'Written test training is not needed for this application',
-        );
-      }
-      if (!state.progress.completion) {
+      const outcome = await this.reopenLocked(actor, application, text, meta);
+      if (outcome === 'NOT_COMPLETED') {
         throw new AppError(
           'CONFLICT',
           'THEORY_TRAINING_NOT_COMPLETED',
           'Only completed theory training can be reopened',
         );
       }
-      const cycle = state.progress.currentCycle + 1;
-      await this.theory.createReopening({
-        tenantId: actor.tenantId,
-        applicationId: application.id,
-        applicationStageId: state.stage.id,
-        cycle,
-        reason: text,
-        actorTenantUserId: actor.id,
-      });
-      // Bookings not yet attended carry over into the new cycle.
-      const carried = await this.theory.moveOutstandingToCycle(
-        actor.tenantId,
-        application.id,
-        cycle,
-      );
-      await this.access.record(
-        actor,
-        application.branchId,
-        application.id,
-        meta,
-        {
-          action: TenantAuditAction.THEORY_TRAINING_REOPENED,
-          metadata: { cycle, carriedBookings: carried },
-        },
-      );
-      await this.progress.sync(actor.tenantId, application.id);
     });
+  }
+
+  /** Whether theory training was reopened at or after the given time. */
+  async reopenedSince(
+    tenantId: string,
+    applicationId: string,
+    since: Date,
+  ): Promise<boolean> {
+    const at = await this.theory.latestReopeningAt(tenantId, applicationId);
+    return at !== null && at >= since;
+  }
+
+  /** The theory scheduling lock: take it before any application lock. */
+  lockScheduling(tenantId: string): Promise<void> {
+    return this.theory.lockScheduling(tenantId);
+  }
+
+  /**
+   * Reopens a completed cycle (caller holds the theory lock, then the open
+   * application's lock). Incomplete training stays as it is
+   * ('NOT_COMPLETED'); not applicable → THEORY_TRAINING_NOT_APPLICABLE.
+   */
+  async reopenLocked(
+    actor: AuthenticatedTenantUser,
+    application: { id: string; branchId: string },
+    reason: string,
+    meta: RequestMeta,
+  ): Promise<'REOPENED' | 'NOT_COMPLETED'> {
+    const state = await this.progress.state(actor.tenantId, application.id);
+    if (!state.stage || !isApplicable(state.applicability)) {
+      throw new AppError(
+        'CONFLICT',
+        'THEORY_TRAINING_NOT_APPLICABLE',
+        'Written test training is not needed for this application',
+      );
+    }
+    if (!state.progress.completion) return 'NOT_COMPLETED';
+    const cycle = state.progress.currentCycle + 1;
+    await this.theory.createReopening({
+      tenantId: actor.tenantId,
+      applicationId: application.id,
+      applicationStageId: state.stage.id,
+      cycle,
+      reason,
+      actorTenantUserId: actor.id,
+    });
+    // Bookings not yet attended carry over into the new cycle.
+    const carried = await this.theory.moveOutstandingToCycle(
+      actor.tenantId,
+      application.id,
+      cycle,
+    );
+    await this.access.record(
+      actor,
+      application.branchId,
+      application.id,
+      meta,
+      {
+        action: TenantAuditAction.THEORY_TRAINING_REOPENED,
+        metadata: { cycle, carriedBookings: carried },
+      },
+    );
+    await this.progress.sync(actor.tenantId, application.id);
+    return 'REOPENED';
   }
 
   /**

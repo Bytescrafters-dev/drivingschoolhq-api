@@ -32,6 +32,10 @@ import type { MedicalStageSummary } from '../medical/domain/medical-summary.js';
 import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { TheoryApplicationsService } from '../theory-training/theory-applications.service.js';
 import {
+  type WrittenTestState,
+  WrittenTestProgressService,
+} from '../written-tests/written-test-progress.service.js';
+import {
   type TheoryState,
   TheoryProgressService,
 } from '../theory-training/theory-progress.service.js';
@@ -42,6 +46,7 @@ export interface StageListing {
   stages: StageView[];
   medical: MedicalStageSummary | null;
   theory: TheoryState | null;
+  writtenTest: WrittenTestState | null;
 }
 
 export interface StageDeterminationInput {
@@ -72,6 +77,7 @@ export class ApplicationStagesService {
     private readonly medical: MedicalProgressService,
     private readonly theoryProgress: TheoryProgressService,
     private readonly theory: TheoryApplicationsService,
+    private readonly writtenTests: WrittenTestProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -142,13 +148,24 @@ export class ApplicationStagesService {
     applicationId: string,
     note: string,
   ): Promise<number> {
+    // A passed written test is application-level: class changes keep it
+    // (and the theory training that follows it) confirmed.
+    const passed = await this.writtenTests.hasPass(
+      actor.tenantId,
+      applicationId,
+    );
     const reset = (
       await this.stages.list(actor.tenantId, applicationId)
     ).filter(
       (s) =>
         s.applicationVehicleClassId === null &&
         s.configuredApplicability === StageApplicability.CONDITIONAL &&
-        s.resolvedApplicability !== null,
+        s.resolvedApplicability !== null &&
+        !(
+          passed &&
+          (s.stageType === ApplicationStageType.WRITTEN_TEST ||
+            s.stageType === ApplicationStageType.THEORY_TRAINING)
+        ),
     );
     for (const stage of reset) {
       await this.stages.setResolution(
@@ -233,6 +250,20 @@ export class ApplicationStagesService {
       ) {
         return application.applicationTypeVersionId;
       }
+      if (
+        stage.stageType === ApplicationStageType.WRITTEN_TEST &&
+        input.applicability === StageApplicability.EXEMPT
+      ) {
+        // Recorded exams say otherwise: resolve them first.
+        const written = await this.writtenTests.state(actor.tenantId, id);
+        if (written.progress.effectivePass || written.progress.unresolved) {
+          throw new AppError(
+            'CONFLICT',
+            'WRITTEN_TEST_HAS_RECORDS',
+            'This application has a written test pass or an open appointment',
+          );
+        }
+      }
       const now = this.clock.now();
       await this.resolve(actor, id, stage, {
         applicability: input.applicability,
@@ -271,6 +302,9 @@ export class ApplicationStagesService {
       // Theory training follows a determined written test: if it is no
       // longer needed, its outstanding bookings are cancelled.
       await this.theory.onApplicabilityChanged(actor, application, meta);
+      // The written test's stage progress follows its (now known)
+      // applicability.
+      await this.writtenTests.sync(actor.tenantId, id);
       return application.applicationTypeVersionId;
     });
     return this.listing(actor.tenantId, id, versionId);
@@ -286,6 +320,7 @@ export class ApplicationStagesService {
       stages: await this.stages.listViews(tenantId, id),
       medical: await this.medical.summary(tenantId, id, versionId),
       theory: await this.theoryProgress.state(tenantId, id),
+      writtenTest: await this.writtenTests.state(tenantId, id),
     };
   }
 

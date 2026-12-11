@@ -3,7 +3,11 @@ import { CLOCK, type Clock } from '../../common/clock/clock.js';
 import { AppError } from '../../common/errors/app-error.js';
 import type { RequestMeta } from '../../common/http/request-meta.js';
 import { businessToday, toIsoDate } from '../../common/time/calendar-date.js';
-import { ApplicationVehicleClassStatus } from '../../generated/prisma/enums.js';
+import {
+  ApplicationVehicleClassStatus,
+  type EligibilityEvaluationPoint,
+  type EligibilityOutcome,
+} from '../../generated/prisma/enums.js';
 import type { PublishedConfiguration } from '../../platform/regulatory/published-configuration.js';
 import { RegulatoryConfigReader } from '../../platform/regulatory/regulatory-config-reader.service.js';
 import { TransactionManager } from '../../prisma/transaction-manager.js';
@@ -57,7 +61,17 @@ export interface AcknowledgeInput {
 }
 
 /** The application facts a review needs. */
-interface ReviewSubject {
+export interface GuidelineAt {
+  ruleId: string;
+  code: string;
+  title: string;
+  scopeKey: string;
+  outcome: EligibilityOutcome;
+  referenceDate: Date | null;
+  earliestDate: Date | null;
+}
+
+export interface ReviewSubject {
   id: string;
   versionId: string;
   dmtApplicationDate: Date | null;
@@ -220,6 +234,48 @@ export class ApplicationEligibilityService {
       (r) =>
         r.requiresAcknowledgement && r.acknowledgement.status !== 'CURRENT',
     );
+  }
+
+  /**
+   * The pinned version's guidelines for one evaluation point, evaluated at a
+   * given (proposed) date, e.g. the written test minimum age on the exam
+   * date. Advisory; nothing is stored. Lean reads (transaction-safe).
+   */
+  async guidelinesAt(
+    tenantId: string,
+    subject: ReviewSubject,
+    point: EligibilityEvaluationPoint,
+    date: Date,
+  ): Promise<GuidelineAt[]> {
+    const version = await this.config.publishedVersion(subject.versionId);
+    if (!version) throw new Error('Pinned regulatory version missing');
+    const facts = {
+      ...(await this.factsOf(tenantId, subject)),
+      eventDates: { [point]: date },
+    };
+    return version.eligibilityRules
+      .filter((rule) => rule.evaluationPoint === point)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .flatMap((rule) =>
+        evaluateRule(
+          {
+            id: rule.id,
+            ruleType: rule.ruleType,
+            parameters: rule.parameters,
+            evaluationPoint: rule.evaluationPoint,
+            vehicleClasses: rule.vehicleClasses,
+          },
+          facts,
+        ).map((e) => ({
+          ruleId: rule.id,
+          code: rule.code,
+          title: rule.title,
+          scopeKey: e.scopeKey,
+          outcome: e.outcome,
+          referenceDate: e.referenceDate,
+          earliestDate: e.earliestDate,
+        })),
+      );
   }
 
   // -- helpers --------------------------------------------------------------

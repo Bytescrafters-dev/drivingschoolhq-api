@@ -51,6 +51,16 @@ import { TheoryProgressService } from './theory-training/theory-progress.service
 import { TheorySessionAccess } from './theory-training/theory-session-access.service.js';
 import { TheorySessionsController } from './theory-training/theory-sessions.controller.js';
 import { TheorySessionsService } from './theory-training/theory-sessions.service.js';
+import { PrismaWrittenTestRepository } from './written-tests/infra/prisma-written-test.repository.js';
+import { WRITTEN_TEST_REPOSITORY } from './written-tests/interfaces/written-test.repository.js';
+import { WrittenTestProgressService } from './written-tests/written-test-progress.service.js';
+import { WrittenTestQueueService } from './written-tests/written-test-queue.service.js';
+import { WrittenTestReadinessService } from './written-tests/written-test-readiness.service.js';
+import {
+  ApplicationWrittenTestsController,
+  WrittenTestsController,
+} from './written-tests/written-tests.controller.js';
+import { WrittenTestsService } from './written-tests/written-tests.service.js';
 import { StudentIdController } from './student-id/student-id.controller.js';
 import { StudentIdService } from './student-id/student-id.service.js';
 import { ApplicationStagesController } from './stages/application-stages.controller.js';
@@ -64,7 +74,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * customers (never the reverse) and reads the global regulatory
  * configuration through RegulatoryConfigReader only. Also the Student
  * Training ID (print data and scan lookup)
- * medical assessments (Chunk 10) and written test training (Chunk 11). Customer finances here
+ * medical assessments (Chunk 10), written test training (Chunk 11) and the
+ * official written test (Chunk 12). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -95,6 +106,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     TheorySessionsController,
     TheoryClassroomController,
     ApplicationTheoryTrainingController,
+    ApplicationWrittenTestsController,
+    WrittenTestsController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -114,6 +127,14 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     TheoryBookingsService,
     TheoryClassroomService,
     TheoryApplicationsService,
+    WrittenTestProgressService,
+    WrittenTestReadinessService,
+    WrittenTestsService,
+    WrittenTestQueueService,
+    {
+      provide: WRITTEN_TEST_REPOSITORY,
+      useClass: PrismaWrittenTestRepository,
+    },
     {
       provide: THEORY_TRAINING_REPOSITORY,
       useClass: PrismaTheoryTrainingRepository,

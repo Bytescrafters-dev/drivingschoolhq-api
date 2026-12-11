@@ -483,6 +483,7 @@ export class ApplicationFinancesService {
     reasonCode: PackagePriceReason,
     notes: string | null,
     meta: RequestMeta,
+    writtenTestAttemptId: string | null = null,
   ): Promise<string> {
     const position = await this.position(actor.tenantId, application.id);
     const summary = summarize(position);
@@ -510,6 +511,7 @@ export class ApplicationFinancesService {
       reasonCode,
       notes,
       agreedByTenantUserId: actor.id,
+      writtenTestAttemptId,
     });
     await this.access.record(
       actor,
@@ -899,7 +901,10 @@ function assertZeroPriceExplained(amount: Cents, notes: string | null): void {
   }
 }
 
-function assertFresh(application: LockedApplication, expected: number): void {
+export function assertFresh(
+  application: LockedApplication,
+  expected: number,
+): void {
   if (application.financialSequence !== expected) {
     throw new AppError(
       'CONFLICT',

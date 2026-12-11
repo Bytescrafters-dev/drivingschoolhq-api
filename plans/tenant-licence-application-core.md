@@ -17,6 +17,9 @@
   `plans/tenant-licence-application-medical.md`.
 - **Chunk 11:** written test (theory) training, in `plans/tenant-theory-training.md`. Closing an
   application cancels its outstanding theory bookings.
+- **Chunk 12:** the official written test (DMT exam), in `plans/tenant-written-tests.md`. Closing
+  an application doesn't cancel an external exam appointment; it is shown as "closed with an open
+  appointment".
 
 Backend: `src/licence-applications/`. Global configuration is managed by platform admins (see
 `platform-regulatory-configuration.md`); schools can only read the **published** configuration.
@@ -488,7 +491,7 @@ Condition **notes** and blood group are never part of an application.
 ## 8. Not yet
 
 Chunk 9 is complete (the Student Training ID is in `plans/tenant-student-training-id.md`).
-The medical assessment is Chunk 10 and written test training is Chunk 11
-(`plans/tenant-theory-training.md`). The official written test and practical tests come later.
+The medical assessment is Chunk 10, written test training Chunk 11 and the official written test
+Chunk 12 (`plans/tenant-written-tests.md`). Learner permits and practical tests come later.
 
 Activation, hold and resume are in the 9D doc.
