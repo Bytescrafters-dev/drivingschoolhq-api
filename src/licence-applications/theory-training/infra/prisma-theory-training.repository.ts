@@ -110,11 +110,6 @@ const EMPTY_COUNTS: SessionCounts = {
 export class PrismaTheoryTrainingRepository implements TheoryTrainingRepository {
   constructor(private readonly tx: TransactionManager) {}
 
-  async lockScheduling(tenantId: string): Promise<void> {
-    await this.tx.client.$executeRaw`
-      SELECT pg_advisory_xact_lock(hashtext(${`theory:${tenantId}`}))`;
-  }
-
   async createSession(session: NewSession): Promise<string> {
     const row = await this.tx.client.theoryTrainingSession.create({
       data: session,

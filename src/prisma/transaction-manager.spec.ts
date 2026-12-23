@@ -22,6 +22,17 @@ describe('TransactionManager', () => {
     );
   });
 
+  it('turns a timed-out transaction into a retryable error', async () => {
+    const timeout = new Prisma.PrismaClientKnownRequestError(
+      'Transaction already closed',
+      { code: 'P2028', clientVersion: 'test' },
+    );
+    await expectAppError(
+      managerFailingWith(timeout).run(async () => 1),
+      'OPERATION_TIMED_OUT',
+    );
+  });
+
   it('passes other errors through unchanged', async () => {
     const other = new Error('boom');
     await expect(managerFailingWith(other).run(async () => 1)).rejects.toBe(

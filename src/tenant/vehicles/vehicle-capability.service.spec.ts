@@ -48,7 +48,11 @@ async function setup() {
     repo,
     new BranchCapabilityService(branchProfiles, catalog),
     catalog,
-    new VehicleAvailabilityService(bookingRepo, clock),
+    new VehicleAvailabilityService(
+      bookingRepo,
+      { openForVehicles: async () => [] },
+      clock,
+    ),
     clock,
   );
   const tenantId = crypto.randomUUID();

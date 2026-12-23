@@ -141,6 +141,7 @@ export class TheoryClassroomController {
       body.applicationIds,
       body.acknowledgeCapacityExceeded ?? false,
       meta,
+      body.acknowledgement,
     );
     return this.detail(actor, id);
   }
@@ -174,6 +175,7 @@ export class TheoryClassroomController {
       body.reason,
       body.acknowledgeCapacityExceeded ?? false,
       meta,
+      body.acknowledgement,
     );
     return this.detail(actor, body.targetSessionId);
   }

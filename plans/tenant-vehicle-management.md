@@ -1036,3 +1036,10 @@ type BookRentalInBody = {
 6. Renting in `CAA-3250` (a school vehicle) and registering `NB-1234` as a school vehicle both show
    their messages.
 7. Other branches don't see Kandy's rentals. Other schools see nothing.
+
+## Chunk 14 update: practical training
+
+- Loans, rentals, transfer and retire are refused when they clash with a planned training session
+  (`VEHICLE_RESERVED_FOR_TRAINING`); handovers, returns and status changes are refused while a
+  session is running with the vehicle (`VEHICLE_IN_TRAINING`).
+- The odometer history has the sources `TRAINING_SESSION_START` and `TRAINING_SESSION_END`.

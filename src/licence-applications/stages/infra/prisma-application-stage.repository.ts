@@ -65,6 +65,23 @@ export class PrismaApplicationStageRepository implements ApplicationStageReposit
     return count;
   }
 
+  async setStageProgress(
+    tenantId: string,
+    applicationId: string,
+    stageId: string,
+    progressStatus: StageProgressStatus,
+  ): Promise<void> {
+    await this.tx.client.applicationStage.updateMany({
+      where: {
+        tenantId,
+        applicationId,
+        id: stageId,
+        progressStatus: { not: progressStatus },
+      },
+      data: { progressStatus },
+    });
+  }
+
   async setResolution(
     tenantId: string,
     applicationId: string,

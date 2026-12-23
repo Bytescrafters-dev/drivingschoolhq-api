@@ -194,20 +194,27 @@ export class VehicleRentalsInService {
         vehicleClass!.code,
       );
       await this.availability.assertFree(actor.tenantId, vehicle.id, period);
-      const rental = await this.rentals.create({
-        tenantId: actor.tenantId,
-        vehicleId: vehicle.id,
-        branchId: renting.id,
-        provider: input.provider.trim(),
-        providerContact: blankToNull(input.providerContact),
-        startsAt: period.startsAt,
-        endsAt: period.endsAt,
-        rateType: input.rateType,
-        rateAmount,
-        estimatedAmount: rentalCharge(input.rateType, rateAmount, period, null),
-        notes: blankToNull(input.notes),
-        createdByTenantUserId: actor.id,
-      });
+      const rental = await this.availability.keepingTraining(vehicle, () =>
+        this.rentals.create({
+          tenantId: actor.tenantId,
+          vehicleId: vehicle.id,
+          branchId: renting.id,
+          provider: input.provider.trim(),
+          providerContact: blankToNull(input.providerContact),
+          startsAt: period.startsAt,
+          endsAt: period.endsAt,
+          rateType: input.rateType,
+          rateAmount,
+          estimatedAmount: rentalCharge(
+            input.rateType,
+            rateAmount,
+            period,
+            null,
+          ),
+          notes: blankToNull(input.notes),
+          createdByTenantUserId: actor.id,
+        }),
+      );
       await this.audited(
         actor,
         rental,
@@ -227,7 +234,7 @@ export class VehicleRentalsInService {
     meta: RequestMeta,
   ): Promise<RentalInView> {
     return this.tx.run(async () => {
-      const { rental } = await this.lockRental(actor, id);
+      const { rental, vehicle } = await this.lockRental(actor, id);
       const change = parseChange(input);
       assertEditable(rental, change);
       const next = { ...rental, ...change };
@@ -267,16 +274,18 @@ export class VehicleRentalsInService {
       if (Object.keys(changes).length === 0) {
         return this.view(actor, rental, await this.sidesOf(actor));
       }
-      const updated = await this.rentals.update(actor.tenantId, id, {
-        provider: next.provider,
-        providerContact: next.providerContact,
-        startsAt: next.startsAt,
-        endsAt: next.endsAt,
-        rateType: next.rateType,
-        rateAmount: next.rateAmount,
-        estimatedAmount: next.estimatedAmount,
-        notes: next.notes,
-      });
+      const updated = await this.availability.keepingTraining(vehicle, () =>
+        this.rentals.update(actor.tenantId, id, {
+          provider: next.provider,
+          providerContact: next.providerContact,
+          startsAt: next.startsAt,
+          endsAt: next.endsAt,
+          rateType: next.rateType,
+          rateAmount: next.rateAmount,
+          estimatedAmount: next.estimatedAmount,
+          notes: next.notes,
+        }),
+      );
       await this.audited(
         actor,
         updated,
@@ -300,6 +309,7 @@ export class VehicleRentalsInService {
     return this.tx.run(async () => {
       const { rental, vehicle } = await this.lockRental(actor, id);
       assertCanHandOver(rental, at);
+      await this.availability.assertNotInTraining(actor.tenantId, vehicle.id);
       if (vehicle.status !== VehicleStatus.ACTIVE) {
         throw new AppError(
           'CONFLICT',
@@ -333,14 +343,16 @@ export class VehicleRentalsInService {
         recordedByTenantUserId: actor.id,
         notes: null,
       });
-      const updated = await this.rentals.handOver(actor.tenantId, id, {
-        handedOverAt: at,
-        handoverOdometerKm: input.odometerKm,
-        handedOverByTenantUserId: actor.id,
-        ...(input.notes !== undefined
-          ? { notes: blankToNull(input.notes) }
-          : {}),
-      });
+      const updated = await this.availability.keepingTraining(vehicle, () =>
+        this.rentals.handOver(actor.tenantId, id, {
+          handedOverAt: at,
+          handoverOdometerKm: input.odometerKm,
+          handedOverByTenantUserId: actor.id,
+          ...(input.notes !== undefined
+            ? { notes: blankToNull(input.notes) }
+            : {}),
+        }),
+      );
       await this.audited(
         actor,
         updated,
@@ -367,6 +379,7 @@ export class VehicleRentalsInService {
     return this.tx.run(async () => {
       const { rental, vehicle } = await this.lockRental(actor, id);
       assertCanReturn(rental, at);
+      await this.availability.assertNotInTraining(actor.tenantId, vehicle.id);
       await this.vehicles.recordReading(
         vehicle,
         {
@@ -417,13 +430,15 @@ export class VehicleRentalsInService {
     meta: RequestMeta,
   ): Promise<RentalInView> {
     return this.tx.run(async () => {
-      const { rental } = await this.lockRental(actor, id);
+      const { rental, vehicle } = await this.lockRental(actor, id);
       assertCancellable(rental);
-      const updated = await this.rentals.cancel(actor.tenantId, id, {
-        cancelledAt: this.clock.now(),
-        cancelReason: blankToNull(reason),
-        cancelledByTenantUserId: actor.id,
-      });
+      const updated = await this.availability.keepingTraining(vehicle, () =>
+        this.rentals.cancel(actor.tenantId, id, {
+          cancelledAt: this.clock.now(),
+          cancelReason: blankToNull(reason),
+          cancelledByTenantUserId: actor.id,
+        }),
+      );
       await this.audited(
         actor,
         updated,

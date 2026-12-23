@@ -1,49 +1,15 @@
 import { AppError } from '../../../common/errors/app-error.js';
-import type { TheorySessionStatus } from '../../../generated/prisma/enums.js';
 
-/** A booked time span, half-open: [startsAt, endsAt). */
-export interface Period {
-  startsAt: Date;
-  endsAt: Date;
-}
-
-/** Adjacent periods (one ends when the next starts) don't overlap. */
-export function overlaps(a: Period, b: Period): boolean {
-  return a.startsAt < b.endsAt && b.startsAt < a.endsAt;
-}
-
-/** Sessions that still occupy their trainer and participants. */
-export const LIVE_SESSION_STATUSES: readonly TheorySessionStatus[] = [
-  'SCHEDULED',
-  'IN_PROGRESS',
-];
-
-/** A SCHEDULED session whose time has passed without being started. */
-export function isOverdue(
-  session: { status: TheorySessionStatus; scheduledEndAt: Date },
-  now: Date,
-): boolean {
-  return session.status === 'SCHEDULED' && session.scheduledEndAt <= now;
-}
-
-export function assertSessionStatus(
-  session: { status: TheorySessionStatus },
-  allowed: TheorySessionStatus,
-): void {
-  if (session.status === allowed) return;
-  const code =
-    allowed === 'SCHEDULED'
-      ? 'SESSION_NOT_SCHEDULED'
-      : allowed === 'IN_PROGRESS'
-        ? 'SESSION_NOT_IN_PROGRESS'
-        : 'INVALID_SESSION_STATE';
-  throw new AppError(
-    'CONFLICT',
-    code,
-    `Not possible while the session is ${session.status}`,
-    { status: session.status },
-  );
-}
+// The time and lifecycle rules theory and practical sessions share.
+export {
+  assertSessionStatus,
+  isOverdue,
+  LIVE_SESSION_STATUSES,
+  occupiedPeriod,
+  overlaps,
+  type Period,
+  validateSchedule,
+} from '../../training-schedule/domain/training-period.js';
 
 export interface CapacityCheck {
   capacity: number | null;
@@ -82,48 +48,10 @@ export function checkCapacity(
   return { capacity, currentParticipants, resultingParticipants, exceeded };
 }
 
-export function validateSchedule(period: Period, now: Date): void {
-  if (period.startsAt >= period.endsAt) {
-    throw new AppError(
-      'BAD_REQUEST',
-      'SESSION_TIMES_INVALID',
-      'The session must end after it starts',
-    );
-  }
-  if (period.startsAt <= now) {
-    throw new AppError(
-      'BAD_REQUEST',
-      'SESSION_START_IN_PAST',
-      'Sessions are scheduled in the future',
-    );
-  }
-}
-
 export function duplicateEnrolment(): AppError {
   return new AppError(
     'CONFLICT',
     'DUPLICATE_ENROLMENT',
     'This application is already booked into the session',
   );
-}
-
-/**
- * The time a live session occupies: its schedule, but a running session
- * keeps its people until it actually ends (it may overrun).
- */
-export function occupiedPeriod(
-  session: {
-    status: TheorySessionStatus;
-    scheduledStartAt: Date;
-    scheduledEndAt: Date;
-  },
-  now: Date,
-): Period {
-  return {
-    startsAt: session.scheduledStartAt,
-    endsAt:
-      session.status === 'IN_PROGRESS' && session.scheduledEndAt < now
-        ? now
-        : session.scheduledEndAt,
-  };
 }

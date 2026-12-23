@@ -50,6 +50,7 @@ import {
   EXISTING_LICENCE_CHANGED,
 } from '../stages/application-stages.service.js';
 import { TheoryBookingsService } from '../theory-training/theory-bookings.service.js';
+import { PracticalApplicationsService } from '../practical-training/practical-applications.service.js';
 import {
   ApplicationAccess,
   applicationNotFound,
@@ -155,6 +156,7 @@ export class LicenceApplicationsService {
     private readonly stages: ApplicationStagesService,
     private readonly eligibility: ApplicationEligibilityService,
     private readonly theoryBookings: TheoryBookingsService,
+    private readonly practical: PracticalApplicationsService,
     private readonly documents: ApplicationDocumentsService,
     private readonly storage: StorageService,
     private readonly tx: TransactionManager,
@@ -696,6 +698,13 @@ export class LicenceApplicationsService {
       // Outstanding theory bookings end with the case (shared sessions and
       // other applicants are untouched; attended history is kept).
       await this.theoryBookings.cancelOutstandingFor(
+        actor,
+        application,
+        `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,
+        meta,
+      );
+      // Practical bookings too; refused while the applicant is driving.
+      await this.practical.onApplicationClosing(
         actor,
         application,
         `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,

@@ -132,3 +132,58 @@ export function holdingBranchId(
   if (holder.kind === 'BRANCH') return holder.branchId;
   return homeBranchId;
 }
+
+/**
+ * Whether `branchId` has the vehicle for the whole period: at home with
+ * nothing taking it away, or on back-to-back loans/rentals to the branch
+ * that cover the period without a gap.
+ */
+export function heldThroughout(
+  homeBranchId: string | null,
+  open: readonly OpenBooking[],
+  branchId: string,
+  period: Period,
+  now: Date,
+): boolean {
+  const away = open
+    .filter((b) => isOpen(b) && overlaps(period, occupiedPeriod(b, now)))
+    .sort(
+      (a, b) =>
+        occupiedPeriod(a, now).startsAt.getTime() -
+        occupiedPeriod(b, now).startsAt.getTime(),
+    );
+  if (homeBranchId === branchId) return away.length === 0;
+  let coveredUntil = period.startsAt.getTime();
+  for (const booking of away) {
+    const { startsAt, endsAt } = occupiedPeriod(booking, now);
+    if (booking.branchId !== branchId) return false;
+    if (startsAt.getTime() > coveredUntil) return false;
+    coveredUntil = Math.max(coveredUntil, endsAt.getTime());
+  }
+  return coveredUntil >= period.endsAt.getTime();
+}
+
+/** A practical training session that reserves or is using a vehicle. */
+export interface TrainingUse {
+  sessionId: string;
+  vehicleId: string;
+  branchId: string;
+  live: boolean;
+  scheduledStartAt: Date;
+  scheduledEndAt: Date;
+  actualStartAt: Date | null;
+}
+
+/** A running session keeps the vehicle until it ends (it may overrun). */
+export function trainingPeriod(use: TrainingUse, now: Date): Period {
+  if (!use.live) {
+    return { startsAt: use.scheduledStartAt, endsAt: use.scheduledEndAt };
+  }
+  const started = use.actualStartAt ?? use.scheduledStartAt;
+  return {
+    startsAt: new Date(
+      Math.min(started.getTime(), use.scheduledStartAt.getTime()),
+    ),
+    endsAt: new Date(Math.max(use.scheduledEndAt.getTime(), now.getTime() + 1)),
+  };
+}

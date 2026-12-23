@@ -21,6 +21,16 @@ import { TenantPermission } from '../../tenant/permissions/tenant-permission.js'
 import { tenantRoleHasPermissions } from '../../tenant/permissions/tenant-role-permissions.js';
 import type { PersonRef } from '../applications/interfaces/licence-application.repository.js';
 import {
+  acknowledgedEntry,
+  assertAcknowledged,
+  type WarningAcknowledgement,
+} from '../training-schedule/domain/training-warnings.js';
+import {
+  TRAINING_SCHEDULE_REPOSITORY,
+  type TrainingScheduleRepository,
+} from '../training-schedule/interfaces/training-schedule.repository.js';
+import { TrainingOverlapsService } from '../training-schedule/training-overlaps.service.js';
+import {
   assertSessionStatus,
   type Period,
   validateSchedule,
@@ -52,6 +62,7 @@ export interface SessionInput {
   language?: PreferredLanguage | null;
   location?: string | null;
   notes?: string | null;
+  acknowledgement?: WarningAcknowledgement | null;
 }
 
 export type SessionPatch = Partial<
@@ -75,7 +86,7 @@ export const TRAINER_ROLES: TenantRole[] = Object.values(TenantRole).filter(
 /**
  * Written-test training sessions of a branch (Chunk 11A/B): scheduling,
  * trainer assignment while SCHEDULED, cancellation, lists. Every write takes
- * the tenant's theory scheduling lock first, so trainer and participant
+ * the tenant's training lock first, so trainer and participant
  * overlap checks can't race.
  */
 @Injectable()
@@ -83,8 +94,11 @@ export class TheorySessionsService {
   constructor(
     @Inject(THEORY_TRAINING_REPOSITORY)
     private readonly theory: TheoryTrainingRepository,
+    @Inject(TRAINING_SCHEDULE_REPOSITORY)
+    private readonly schedule: TrainingScheduleRepository,
     @Inject(BRANCH_REPOSITORY) private readonly branches: BranchRepository,
     private readonly access: TheorySessionAccess,
+    private readonly overlaps: TrainingOverlapsService,
     private readonly bookings: TheoryBookingsService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -101,7 +115,7 @@ export class TheorySessionsService {
     validateSchedule(period, this.clock.now());
     const trainerId = input.trainerTenantUserId ?? null;
     return this.tx.run(async () => {
-      await this.theory.lockScheduling(actor.tenantId);
+      await this.schedule.lock(actor.tenantId);
       if (trainerId) {
         await this.assertTrainerAvailable(
           actor.tenantId,
@@ -111,6 +125,17 @@ export class TheorySessionsService {
           null,
         );
       }
+      const warnings = trainerId
+        ? await this.overlaps.instructorWarnings(actor, trainerId, period, {
+            type: 'PRACTICAL',
+          })
+        : [];
+      assertAcknowledged(
+        'THEORY_SESSION_CREATE',
+        [branch.id],
+        warnings,
+        input.acknowledgement,
+      );
       const id = await this.theory.createSession({
         ...details,
         tenantId: actor.tenantId,
@@ -127,6 +152,14 @@ export class TheorySessionsService {
           capacity: details.capacity,
         },
       });
+      if (warnings.length > 0) {
+        await this.access.record(
+          actor,
+          { id, branchId: branch.id },
+          meta,
+          acknowledgedEntry('THEORY_SESSION_CREATE', warnings),
+        );
+      }
       return id;
     });
   }
@@ -161,6 +194,31 @@ export class TheorySessionsService {
           );
         }
         await this.bookings.assertParticipantsFree(actor, session, period);
+        const warnings = [
+          ...(session.trainerTenantUserId
+            ? await this.overlaps.instructorWarnings(
+                actor,
+                session.trainerTenantUserId,
+                period,
+                { type: 'PRACTICAL' },
+              )
+            : []),
+          ...(await this.bookings.practicalOverlaps(actor, session, period)),
+        ];
+        assertAcknowledged(
+          'THEORY_SESSION_UPDATE',
+          [session.id],
+          warnings,
+          input.acknowledgement,
+        );
+        if (warnings.length > 0) {
+          await this.access.record(
+            actor,
+            session,
+            meta,
+            acknowledgedEntry('THEORY_SESSION_UPDATE', warnings),
+          );
+        }
       }
       let enrolledNow: number | null = null;
       if (change.capacity !== undefined && change.capacity !== null) {
@@ -227,6 +285,7 @@ export class TheorySessionsService {
     trainerId: string | null,
     reason: string | null,
     meta: RequestMeta,
+    acknowledgement?: WarningAcknowledgement | null,
   ): Promise<void> {
     await this.tx.run(async () => {
       const session = await this.access.lockWritable(actor, id);
@@ -256,6 +315,26 @@ export class TheorySessionsService {
           periodOf(session),
           session.id,
         );
+        const warnings = await this.overlaps.instructorWarnings(
+          actor,
+          trainerId,
+          periodOf(session),
+          { type: 'PRACTICAL' },
+        );
+        assertAcknowledged(
+          'THEORY_TRAINER_ASSIGN',
+          [session.id, trainerId],
+          warnings,
+          acknowledgement,
+        );
+        if (warnings.length > 0) {
+          await this.access.record(
+            actor,
+            session,
+            meta,
+            acknowledgedEntry('THEORY_TRAINER_ASSIGN', warnings),
+          );
+        }
       }
       await this.theory.updateSession(actor.tenantId, session.id, {
         trainerTenantUserId: trainerId,

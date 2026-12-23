@@ -4,6 +4,7 @@ import {
   type BookingKind,
   currentHolder,
   findConflict,
+  heldThroughout,
   holdingBranchId,
   nextScheduled,
   occupiedPeriod,
@@ -168,5 +169,35 @@ describe('who holds the vehicle', () => {
     const sooner = booking();
     expect(nextScheduled([later, sooner])).toBe(sooner);
     expect(nextScheduled([])).toBeNull();
+  });
+});
+
+describe('heldThroughout', () => {
+  const day = {
+    startsAt: at('2026-11-14T08:00:00Z'),
+    endsAt: at('2026-11-14T18:00:00Z'),
+  };
+  const held = (branchId: string, open: OpenBooking[]) =>
+    heldThroughout('home', open, branchId, day, NOW);
+
+  it('home branch: only while nothing takes the vehicle away', () => {
+    expect(held('home', [])).toBe(true);
+    expect(
+      held('home', [booking({ startsAt: at('2026-11-14T17:00:00Z') })]),
+    ).toBe(false);
+    expect(held('home', [booking({ startsAt: day.endsAt })])).toBe(true);
+  });
+
+  it('another branch: only when loans to it cover the period without a gap', () => {
+    expect(held('branch-b', [])).toBe(false);
+    expect(held('branch-b', [booking()])).toBe(true);
+    const morning = booking({ endsAt: at('2026-11-14T12:00:00Z') });
+    const afternoon = (from: string, branchId = 'branch-b') =>
+      booking({ startsAt: at(`2026-11-14T${from}:00Z`), branchId });
+    expect(held('branch-b', [afternoon('12:00'), morning])).toBe(true);
+    expect(held('branch-b', [morning, afternoon('13:00')])).toBe(false);
+    expect(held('branch-b', [morning, afternoon('12:00', 'branch-c')])).toBe(
+      false,
+    );
   });
 });

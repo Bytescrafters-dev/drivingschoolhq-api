@@ -28,6 +28,18 @@ const THEORY_DESK = [
   P.THEORY_TRAINING_CORRECT,
 ] as const;
 
+/**
+ * Running practical training. TRAIN goes to every role: who may teach is
+ * decided by a completed instructor profile, not by the role.
+ */
+const PRACTICAL_DESK = [
+  P.PRACTICAL_TRAINING_VIEW,
+  P.PRACTICAL_TRAINING_MANAGE,
+  P.PRACTICAL_TRAINING_TRAIN,
+  P.PRACTICAL_TRAINING_RECORD,
+  P.PRACTICAL_TRAINING_CORRECT,
+] as const;
+
 /** Official written tests: front office records them; managers correct. */
 const WRITTEN_TEST_DESK = [P.WRITTEN_TEST_VIEW, P.WRITTEN_TEST_MANAGE] as const;
 
@@ -67,6 +79,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
     ...THEORY_DESK,
+    ...PRACTICAL_DESK,
     ...WRITTEN_TEST_DESK,
     P.WRITTEN_TEST_CORRECT,
     ...LEARNER_PERMIT_DESK,
@@ -84,6 +97,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...APPLICATION_DESK,
     P.APPLICATIONS_ADMIN,
     ...THEORY_DESK,
+    ...PRACTICAL_DESK,
     ...WRITTEN_TEST_DESK,
     P.WRITTEN_TEST_CORRECT,
     ...LEARNER_PERMIT_DESK,
@@ -98,6 +112,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...CUSTOMER_DESK,
     ...APPLICATION_DESK,
     ...THEORY_DESK,
+    ...PRACTICAL_DESK,
     ...WRITTEN_TEST_DESK,
     ...LEARNER_PERMIT_DESK,
     ...APPLICATION_FINANCE,
@@ -109,6 +124,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.APPLICATIONS_VIEW,
     P.APPLICATIONS_SCAN,
     P.THEORY_TRAINING_TRAIN,
+    P.PRACTICAL_TRAINING_TRAIN,
     P.WRITTEN_TEST_VIEW,
   ],
   [TenantRole.ACCOUNTANT]: [
@@ -116,6 +132,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...VEHICLE_WORK,
     P.CUSTOMERS_VIEW,
     P.APPLICATIONS_VIEW,
+    P.PRACTICAL_TRAINING_TRAIN,
     P.WRITTEN_TEST_VIEW,
     P.LEARNER_PERMIT_VIEW,
     ...APPLICATION_FINANCE,

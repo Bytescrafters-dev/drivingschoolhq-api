@@ -803,6 +803,21 @@ model TenantUser {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  practicalSessionsCreated       PracticalTrainingSession[]          @relation("PracticalSessionCreatedBy")
+  practicalSessionsStarted       PracticalTrainingSession[]          @relation("PracticalSessionStartedBy")
+  practicalSessionsCompleted     PracticalTrainingSession[]          @relation("PracticalSessionCompletedBy")
+  practicalSessionsCancelled     PracticalTrainingSession[]          @relation("PracticalSessionCancelledBy")
+  practicalAssignmentsMade       PracticalInstructorAssignment[]     @relation("PracticalAssignmentAssignedBy")
+  practicalAssignmentsAnswered   PracticalInstructorAssignment[]     @relation("PracticalAssignmentRespondedBy")
+  practicalAttendanceRecorded    PracticalTrainingParticipant[]      @relation("PracticalParticipantAttendanceBy")
+  practicalOutcomesRecorded      PracticalTrainingParticipant[]      @relation("PracticalParticipantOutcomeBy")
+  practicalEnrolments            PracticalTrainingParticipant[]      @relation("PracticalParticipantEnrolledBy")
+  practicalParticipantsCancelled PracticalTrainingParticipant[]      @relation("PracticalParticipantCancelledBy")
+  practicalTurnsStarted          PracticalTrainingActivity[]         @relation("PracticalActivityStartedBy")
+  practicalTurnsEnded            PracticalTrainingActivity[]         @relation("PracticalActivityEndedBy")
+  practicalParticipantEvents     PracticalTrainingParticipantEvent[] @relation("PracticalParticipantEventActor")
+  practicalReopenings            PracticalTrainingReopening[]        @relation("PracticalReopenedBy")
+
   @@unique([tenantId, id])
   @@unique([tenantId, email])
   @@unique([tenantId, nic])
@@ -849,6 +864,8 @@ model VehicleClass {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  practicalTrainingSessions PracticalTrainingSession[]
 
   @@map("vehicle_classes")
 }
@@ -919,6 +936,8 @@ model Branch {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  practicalTrainingSessions PracticalTrainingSession[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status])
@@ -1009,6 +1028,9 @@ model InstructorProfile {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  practicalAssignments PracticalInstructorAssignment[]
+  practicalActivities  PracticalTrainingActivity[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, tenantUserId])
@@ -1153,6 +1175,9 @@ model Vehicle {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  practicalTrainingSessions PracticalTrainingSession[]
+  practicalActivities       PracticalTrainingActivity[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, registrationNumber])
   @@index([tenantId, homeBranchId, status])
@@ -1181,6 +1206,10 @@ model VehicleOdometerReading {
 
   createdAt DateTime @default(now())
 
+  practicalSessionStart PracticalTrainingSession? @relation("PracticalSessionStartReading")
+  practicalSessionEnd   PracticalTrainingSession? @relation("PracticalSessionEndReading")
+
+  @@unique([tenantId, id])
   @@index([tenantId, vehicleId, recordedAt])
   @@index([tenantId, recordedByTenantUserId])
   @@map("vehicle_odometer_readings")
@@ -1389,6 +1418,8 @@ model BranchVehicleAccess {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  practicalTrainingSessions PracticalTrainingSession[]
+
   @@unique([tenantId, id])
   @@index([tenantId, vehicleId, status, startsAt])
   @@index([tenantId, branchId, status, startsAt])
@@ -1573,6 +1604,8 @@ model Customer {
 
   drivingConditions   CustomerDrivingCondition[]
   licenceApplications LicenceApplication[]
+
+  practicalActivities PracticalTrainingActivity[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, customerNumber])
@@ -1767,6 +1800,10 @@ model LicenceApplication {
   learnerEntitlements     LearnerPermitEntitlement[]
   learnerPermitEvents     LearnerPermitEvent[]
 
+  practicalParticipants PracticalTrainingParticipant[]
+  practicalEvents       PracticalTrainingParticipantEvent[]
+  practicalReopenings   PracticalTrainingReopening[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, applicationNumber])
   @@unique([tenantId, creationRequestId])
@@ -1882,6 +1919,9 @@ model ApplicationVehicleClass {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  practicalParticipants PracticalTrainingParticipant[]
+  practicalReopenings   PracticalTrainingReopening[]
 
   @@unique([applicationId, vehicleClassId])
   @@unique([tenantId, applicationId, id])
@@ -2161,6 +2201,8 @@ model ApplicationStage {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  practicalParticipants PracticalTrainingParticipant[]
 
   @@unique([tenantId, applicationId, id])
   @@index([tenantId, applicationId])
@@ -3012,6 +3054,8 @@ model LearnerPermitEntitlement {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  practicalActivities PracticalTrainingActivity[]
+
   @@unique([tenantId, applicationId, id])
   @@unique([tenantId, applicationId, applicationVehicleClassId, id], map: "learner_entitlements_class_id_key")
   @@unique([tenantId, applicationId, applicationVehicleClassId, previousEntitlementId], map: "learner_entitlements_previous_key")
@@ -3047,4 +3091,345 @@ model LearnerPermitEvent {
   @@index([tenantId, fileId], map: "learner_permit_events_file_idx")
   @@index([tenantId, actorTenantUserId], map: "learner_permit_events_actor_idx")
   @@map("learner_permit_events")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — practical training (Chunk 14)
+// =============================================================================
+
+enum PracticalSessionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PracticalAssignmentStatus {
+  PENDING_ACCEPTANCE
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+enum PracticalAttendanceStatus {
+  PENDING
+  ATTENDED
+  ABSENT
+  CANCELLED
+}
+
+enum PracticalAttendanceSource {
+  QR
+  MANUAL
+}
+
+/// Which authorised path made the booking (never sent by the client).
+enum PracticalEnrolmentSource {
+  STAFF
+  INSTRUCTOR
+}
+
+/// The instructor's own assessment (never an official test result).
+enum PracticalTrainingOutcome {
+  SUFFICIENT
+  MORE_TRAINING_REQUIRED
+}
+
+/// What allowed the applicant to drive when a turn started.
+enum PracticalDrivingAuthorization {
+  LEARNER_PERMIT
+  /// Permit not needed: the instructor confirmed the existing licence.
+  EXISTING_LICENCE_CONFIRMED
+}
+
+enum PracticalParticipantEventKind {
+  ENROLLED
+  WALKED_IN
+  CANCELLED
+  ATTENDED
+  ABSENT
+  NO_DRIVING_RECORDED
+  TURN_STARTED
+  TURN_ENDED
+  TURN_CORRECTED
+  OUTCOME_RECORDED
+  ATTENDANCE_CORRECTED
+  OUTCOME_CORRECTED
+}
+
+/// A shared practical training session of a branch: one vehicle class, one
+/// vehicle and one instructor at execution. Vehicle and instructor may come
+/// later; the instructor must accept the current details before applicants
+/// can be booked. `revision` grows with every material change (class, time,
+/// location, vehicle, instructor).
+model PracticalTrainingSession {
+  id               String       @id @default(uuid()) @db.Uuid
+  tenantId         String       @db.Uuid
+  branchId         String       @db.Uuid
+  branch           Branch       @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  vehicleClassId   String       @db.Uuid
+  vehicleClass     VehicleClass @relation(fields: [vehicleClassId], references: [id], onDelete: Restrict)
+  scheduledStartAt DateTime
+  scheduledEndAt   DateTime
+  actualStartAt    DateTime?
+  actualEndAt      DateTime?
+
+  vehicleId       String?              @db.Uuid
+  vehicle         Vehicle?             @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+  /// The loan / rental that gave the branch the vehicle when it started
+  /// (null: the branch's own vehicle).
+  vehicleAccessId String?              @db.Uuid
+  vehicleAccess   BranchVehicleAccess? @relation(fields: [tenantId, vehicleAccessId], references: [tenantId, id], onDelete: Restrict)
+
+  /// Soft limit only (overflow needs an acknowledgement).
+  capacity Int?
+  location String?
+  notes    String?
+  status   PracticalSessionStatus @default(SCHEDULED)
+  revision Int                    @default(1)
+
+  /// Readings live in the vehicle's own history; a missing one has a reason.
+  startOdometerReadingId String?                 @db.Uuid
+  startOdometerReading   VehicleOdometerReading? @relation("PracticalSessionStartReading", fields: [tenantId, startOdometerReadingId], references: [tenantId, id], onDelete: Restrict, map: "practical_sessions_start_reading_fkey")
+  startOdometerException String?
+  endOdometerReadingId   String?                 @db.Uuid
+  endOdometerReading     VehicleOdometerReading? @relation("PracticalSessionEndReading", fields: [tenantId, endOdometerReadingId], references: [tenantId, id], onDelete: Restrict, map: "practical_sessions_end_reading_fkey")
+  endOdometerException   String?
+  /// Incident / closing notes from the instructor.
+  completionNotes        String?
+
+  createdByTenantUserId   String      @db.Uuid
+  createdBy               TenantUser  @relation("PracticalSessionCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_sessions_created_by_fkey")
+  startedByTenantUserId   String?     @db.Uuid
+  startedBy               TenantUser? @relation("PracticalSessionStartedBy", fields: [tenantId, startedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_sessions_started_by_fkey")
+  completedByTenantUserId String?     @db.Uuid
+  completedBy             TenantUser? @relation("PracticalSessionCompletedBy", fields: [tenantId, completedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_sessions_completed_by_fkey")
+  cancelledAt             DateTime?
+  cancelledByTenantUserId String?     @db.Uuid
+  cancelledBy             TenantUser? @relation("PracticalSessionCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_sessions_cancelled_by_fkey")
+  cancellationReason      String?
+
+  assignments  PracticalInstructorAssignment[]
+  participants PracticalTrainingParticipant[]
+  activities   PracticalTrainingActivity[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, startOdometerReadingId], map: "practical_sessions_start_reading_key")
+  @@unique([tenantId, endOdometerReadingId], map: "practical_sessions_end_reading_key")
+  @@index([tenantId, branchId, status, scheduledStartAt], map: "practical_sessions_branch_schedule_idx")
+  @@index([tenantId, vehicleId, status, scheduledStartAt], map: "practical_sessions_vehicle_idx")
+  @@index([tenantId, vehicleAccessId], map: "practical_sessions_vehicle_access_idx")
+  @@index([vehicleClassId], map: "practical_sessions_class_idx")
+  @@index([tenantId, createdByTenantUserId], map: "practical_sessions_created_by_idx")
+  @@index([tenantId, startedByTenantUserId], map: "practical_sessions_started_by_idx")
+  @@index([tenantId, completedByTenantUserId], map: "practical_sessions_completed_by_idx")
+  @@index([tenantId, cancelledByTenantUserId], map: "practical_sessions_cancelled_by_idx")
+  @@map("practical_training_sessions")
+}
+
+/// One offer of a session to an instructor, and their answer. Rows are kept:
+/// a replaced, removed or outdated offer is superseded, never rewritten. At
+/// most one current (not superseded) row per session.
+model PracticalInstructorAssignment {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  tenantId            String                    @db.Uuid
+  sessionId           String                    @db.Uuid
+  session             PracticalTrainingSession  @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict, map: "practical_assignments_session_fkey")
+  instructorProfileId String                    @db.Uuid
+  instructorProfile   InstructorProfile         @relation(fields: [tenantId, instructorProfileId], references: [tenantId, id], onDelete: Restrict, map: "practical_assignments_instructor_fkey")
+  /// The session revision these details belong to.
+  sessionRevision     Int
+  status              PracticalAssignmentStatus @default(PENDING_ACCEPTANCE)
+
+  assignedAt              DateTime    @default(now())
+  assignedByTenantUserId  String      @db.Uuid
+  assignedBy              TenantUser  @relation("PracticalAssignmentAssignedBy", fields: [tenantId, assignedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_assignments_assigned_by_fkey")
+  note                    String?
+  acceptedAt              DateTime?
+  /// The latest answer (accept, decline or withdrawal).
+  respondedAt             DateTime?
+  respondedByTenantUserId String?     @db.Uuid
+  respondedBy             TenantUser? @relation("PracticalAssignmentRespondedBy", fields: [tenantId, respondedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_assignments_responded_by_fkey")
+  responseReason          String?
+  supersededAt            DateTime?
+  supersededReason        String?
+
+  @@index([tenantId, sessionId, assignedAt], map: "practical_assignments_session_idx")
+  @@index([tenantId, instructorProfileId, supersededAt], map: "practical_assignments_instructor_idx")
+  @@index([tenantId, assignedByTenantUserId], map: "practical_assignments_assigned_by_idx")
+  @@index([tenantId, respondedByTenantUserId], map: "practical_assignments_responded_by_idx")
+  @@map("practical_instructor_assignments")
+}
+
+/// One requested class of an application booked into one session. Rows are
+/// kept: cancelled, absent and attended bookings stay.
+model PracticalTrainingParticipant {
+  id                        String                   @id @default(uuid()) @db.Uuid
+  tenantId                  String                   @db.Uuid
+  sessionId                 String                   @db.Uuid
+  session                   PracticalTrainingSession @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_session_fkey")
+  applicationId             String                   @db.Uuid
+  application               LicenceApplication       @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_application_fkey")
+  applicationVehicleClassId String                   @db.Uuid
+  applicationVehicleClass   ApplicationVehicleClass  @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "practical_participants_class_fkey")
+  applicationStageId        String                   @db.Uuid
+  applicationStage          ApplicationStage         @relation(fields: [tenantId, applicationId, applicationStageId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "practical_participants_stage_fkey")
+  /// The class's progression cycle when booked (reopening starts a new one).
+  cycle                     Int
+
+  attendanceStatus                 PracticalAttendanceStatus  @default(PENDING)
+  attendanceSource                 PracticalAttendanceSource?
+  attendedAt                       DateTime?
+  attendanceRecordedAt             DateTime?
+  attendanceRecordedByTenantUserId String?                    @db.Uuid
+  attendanceRecordedBy             TenantUser?                @relation("PracticalParticipantAttendanceBy", fields: [tenantId, attendanceRecordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_attendance_by_fkey")
+  absenceNotes                     String?
+  /// Attended but never drove, and why.
+  noDrivingReason                  String?
+
+  outcome                       PracticalTrainingOutcome?
+  feedback                      String?
+  outcomeRecordedAt             DateTime?
+  outcomeRecordedByTenantUserId String?                   @db.Uuid
+  outcomeRecordedBy             TenantUser?               @relation("PracticalParticipantOutcomeBy", fields: [tenantId, outcomeRecordedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_outcome_by_fkey")
+
+  enrolmentSource         PracticalEnrolmentSource
+  walkIn                  Boolean                  @default(false)
+  /// Booked with an acknowledged permit / medical readiness warning.
+  conditional             Boolean                  @default(false)
+  enrolledAt              DateTime                 @default(now())
+  enrolledByTenantUserId  String                   @db.Uuid
+  enrolledBy              TenantUser               @relation("PracticalParticipantEnrolledBy", fields: [tenantId, enrolledByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_enrolled_by_fkey")
+  cancelledAt             DateTime?
+  cancelledByTenantUserId String?                  @db.Uuid
+  cancelledBy             TenantUser?              @relation("PracticalParticipantCancelledBy", fields: [tenantId, cancelledByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_cancelled_by_fkey")
+  cancellationReason      String?
+
+  rescheduledFromParticipantId String?                       @db.Uuid
+  rescheduledFrom              PracticalTrainingParticipant? @relation("PracticalParticipantReschedule", fields: [tenantId, rescheduledFromParticipantId], references: [tenantId, id], onDelete: Restrict, map: "practical_participants_rescheduled_from_fkey")
+  rescheduledTo                PracticalTrainingParticipant? @relation("PracticalParticipantReschedule")
+  clientRequestId              String?                       @db.Uuid
+
+  activities PracticalTrainingActivity[]
+  events     PracticalTrainingParticipantEvent[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, id])
+  /// Target of the activity's composite FK (its session and class owner).
+  @@unique([tenantId, sessionId, applicationId, id], map: "practical_participants_parents_key")
+  @@unique([tenantId, rescheduledFromParticipantId], map: "practical_participants_rescheduled_from_key")
+  @@unique([tenantId, clientRequestId], map: "practical_participants_request_key")
+  @@index([tenantId, applicationId, applicationVehicleClassId, enrolledAt], map: "practical_participants_class_idx")
+  @@index([tenantId, sessionId, attendanceStatus], map: "practical_participants_session_idx")
+  @@index([tenantId, applicationId, applicationStageId], map: "practical_participants_stage_idx")
+  @@index([tenantId, attendanceRecordedByTenantUserId], map: "practical_participants_attendance_by_idx")
+  @@index([tenantId, outcomeRecordedByTenantUserId], map: "practical_participants_outcome_by_idx")
+  @@index([tenantId, enrolledByTenantUserId], map: "practical_participants_enrolled_by_idx")
+  @@index([tenantId, cancelledByTenantUserId], map: "practical_participants_cancelled_by_idx")
+  @@map("practical_training_participants")
+}
+
+/// One actual driving turn. Open while `endedAt` is null: at most one open
+/// turn per customer, instructor and vehicle (partial unique indexes).
+model PracticalTrainingActivity {
+  id                  String                       @id @default(uuid()) @db.Uuid
+  tenantId            String                       @db.Uuid
+  sessionId           String                       @db.Uuid
+  session             PracticalTrainingSession     @relation(fields: [tenantId, sessionId], references: [tenantId, id], onDelete: Restrict, map: "practical_activities_session_fkey")
+  applicationId       String                       @db.Uuid
+  participantId       String                       @db.Uuid
+  participant         PracticalTrainingParticipant @relation(fields: [tenantId, sessionId, applicationId, participantId], references: [tenantId, sessionId, applicationId, id], onDelete: Restrict, map: "practical_activities_participant_fkey")
+  /// Stable identities for exclusivity (copied from the parents by the server).
+  customerId          String                       @db.Uuid
+  customer            Customer                     @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, map: "practical_activities_customer_fkey")
+  instructorProfileId String                       @db.Uuid
+  instructorProfile   InstructorProfile            @relation(fields: [tenantId, instructorProfileId], references: [tenantId, id], onDelete: Restrict, map: "practical_activities_instructor_fkey")
+  vehicleId           String                       @db.Uuid
+  vehicle             Vehicle                      @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict, map: "practical_activities_vehicle_fkey")
+
+  startedAt             DateTime
+  endedAt               DateTime?
+  /// Whole seconds between start and end (DB CHECK keeps it in step).
+  durationSeconds       Int?
+  startedByTenantUserId String                        @db.Uuid
+  startedBy             TenantUser                    @relation("PracticalActivityStartedBy", fields: [tenantId, startedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_activities_started_by_fkey")
+  endedByTenantUserId   String?                       @db.Uuid
+  endedBy               TenantUser?                   @relation("PracticalActivityEndedBy", fields: [tenantId, endedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_activities_ended_by_fkey")
+  authorization         PracticalDrivingAuthorization
+  /// The instructor's note about the existing licence they checked.
+  existingLicenceNote   String?
+  /// The permit entitlement relied on (LEARNER_PERMIT).
+  permitEntitlementId   String?                       @db.Uuid
+  permitEntitlement     LearnerPermitEntitlement?     @relation(fields: [tenantId, applicationId, permitEntitlementId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "practical_activities_entitlement_fkey")
+  notes                 String?
+  clientRequestId       String                        @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, clientRequestId], map: "practical_activities_request_key")
+  @@index([tenantId, sessionId], map: "practical_activities_session_idx")
+  @@index([tenantId, participantId, startedAt], map: "practical_activities_participant_idx")
+  @@index([tenantId, customerId, startedAt], map: "practical_activities_customer_idx")
+  @@index([tenantId, instructorProfileId, startedAt], map: "practical_activities_instructor_idx")
+  @@index([tenantId, vehicleId, startedAt], map: "practical_activities_vehicle_idx")
+  @@index([tenantId, startedByTenantUserId], map: "practical_activities_started_by_idx")
+  @@index([tenantId, endedByTenantUserId], map: "practical_activities_ended_by_idx")
+  @@index([tenantId, applicationId, permitEntitlementId], map: "practical_activities_entitlement_idx")
+  @@map("practical_training_activities")
+}
+
+/// History of a booking (append-only): every change keeps its old values.
+model PracticalTrainingParticipantEvent {
+  id                String                        @id @default(uuid()) @db.Uuid
+  tenantId          String                        @db.Uuid
+  applicationId     String                        @db.Uuid
+  application       LicenceApplication            @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, map: "practical_events_application_fkey")
+  participantId     String                        @db.Uuid
+  participant       PracticalTrainingParticipant  @relation(fields: [tenantId, participantId], references: [tenantId, id], onDelete: Restrict, map: "practical_events_participant_fkey")
+  /// The driving turn a TURN_* event is about.
+  activityId        String?                       @db.Uuid
+  kind              PracticalParticipantEventKind
+  fromAttendance    PracticalAttendanceStatus?
+  toAttendance      PracticalAttendanceStatus?
+  outcome           PracticalTrainingOutcome?
+  feedback          String?
+  notes             String?
+  /// TURN_CORRECTED: the times before the correction.
+  previousStartedAt DateTime?
+  previousEndedAt   DateTime?
+  actorTenantUserId String                        @db.Uuid
+  actor             TenantUser                    @relation("PracticalParticipantEventActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_events_actor_fkey")
+  createdAt         DateTime                      @default(now())
+
+  @@index([tenantId, participantId, createdAt], map: "practical_events_participant_idx")
+  @@index([tenantId, applicationId], map: "practical_events_application_idx")
+  @@index([tenantId, actorTenantUserId], map: "practical_events_actor_idx")
+  @@map("practical_training_participant_events")
+}
+
+/// An explicit reopening of one class's practical training (append-only):
+/// starts progression cycle `cycle`; earlier outcomes never complete it.
+model PracticalTrainingReopening {
+  id                        String                  @id @default(uuid()) @db.Uuid
+  tenantId                  String                  @db.Uuid
+  applicationId             String                  @db.Uuid
+  application               LicenceApplication      @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict, map: "practical_reopenings_application_fkey")
+  applicationVehicleClassId String                  @db.Uuid
+  applicationVehicleClass   ApplicationVehicleClass @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "practical_reopenings_class_fkey")
+  cycle                     Int
+  reason                    String
+  actorTenantUserId         String                  @db.Uuid
+  actor                     TenantUser              @relation("PracticalReopenedBy", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "practical_reopenings_actor_fkey")
+  createdAt                 DateTime                @default(now())
+
+  @@unique([applicationVehicleClassId, cycle], map: "practical_reopenings_cycle_key")
+  @@index([tenantId, applicationId, applicationVehicleClassId], map: "practical_reopenings_class_idx")
+  @@index([tenantId, actorTenantUserId], map: "practical_reopenings_actor_idx")
+  @@map("practical_training_reopenings")
 }

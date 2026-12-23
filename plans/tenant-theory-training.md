@@ -260,3 +260,11 @@ Use the existing Stages accordion; there is no new tab.
 Session detail and lists, my-sessions, the application's theory tab, `GET …/stages`, the
 available-sessions dropdown and follow-ups. Handle `409` conflicts by refreshing and explaining:
 the backend is authoritative for capacity, overlaps, the trainer-only rules and stage completion.
+
+## Chunk 14 update: overlaps with practical training
+
+- Create, edit, assign trainer, book, bulk book, reschedule and walk-in accept `acknowledgement`:
+  an overlap with **practical** training returns `409 TRAINING_ACKNOWLEDGEMENT_REQUIRED`
+  (`plans/tenant-practical-training.md` §2). Overlaps between theory sessions are still refused.
+- A theory session can't start while its trainer has someone driving
+  (`INSTRUCTOR_DRIVING_IN_PROGRESS`).

@@ -15,6 +15,10 @@ import {
 } from '../../tenant/branches/interfaces/branch.repository.js';
 import { branchClosed } from '../applications/application-access.service.js';
 import {
+  TRAINING_SCHEDULE_REPOSITORY,
+  type TrainingScheduleRepository,
+} from '../training-schedule/interfaces/training-schedule.repository.js';
+import {
   type SessionRow,
   THEORY_TRAINING_REPOSITORY,
   type TheoryTrainingRepository,
@@ -23,7 +27,7 @@ import {
 /**
  * How every use case reaches a theory session by id: through the session's
  * own branch (never X-Branch-Id). Reads need access to it (closed branches
- * included); writes take the tenant's theory scheduling lock and need the
+ * included); writes take the tenant's training lock and need the
  * branch ACTIVE. Inaccessible sessions are 404.
  */
 @Injectable()
@@ -31,6 +35,8 @@ export class TheorySessionAccess {
   constructor(
     @Inject(THEORY_TRAINING_REPOSITORY)
     private readonly theory: TheoryTrainingRepository,
+    @Inject(TRAINING_SCHEDULE_REPOSITORY)
+    private readonly schedule: TrainingScheduleRepository,
     @Inject(BRANCH_REPOSITORY) private readonly branches: BranchRepository,
     private readonly audit: TenantAuditService,
   ) {}
@@ -54,7 +60,7 @@ export class TheorySessionAccess {
     actor: AuthenticatedTenantUser,
     id: string,
   ): Promise<SessionRow> {
-    await this.theory.lockScheduling(actor.tenantId);
+    await this.schedule.lock(actor.tenantId);
     const session = await this.theory.findSession(actor.tenantId, id);
     if (!session) throw sessionNotFound();
     const branch = await this.branches.findAccessible(

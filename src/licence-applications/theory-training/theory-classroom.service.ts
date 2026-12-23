@@ -24,6 +24,11 @@ import {
   OPEN_STATUSES,
 } from '../applications/interfaces/licence-application.repository.js';
 import { parseScanCode } from '../student-id/domain/scan-code.js';
+import {
+  TRAINING_SCHEDULE_REPOSITORY,
+  type TrainingScheduleRepository,
+} from '../training-schedule/interfaces/training-schedule.repository.js';
+import type { WarningAcknowledgement } from '../training-schedule/domain/training-warnings.js';
 import { assertSessionStatus } from './domain/session-rules.js';
 import {
   type ParticipantRow,
@@ -73,6 +78,8 @@ export class TheoryClassroomService {
   constructor(
     @Inject(THEORY_TRAINING_REPOSITORY)
     private readonly theory: TheoryTrainingRepository,
+    @Inject(TRAINING_SCHEDULE_REPOSITORY)
+    private readonly schedule: TrainingScheduleRepository,
     @Inject(LICENCE_APPLICATION_REPOSITORY)
     private readonly applications: LicenceApplicationRepository,
     private readonly sessions: TheorySessionAccess,
@@ -115,6 +122,13 @@ export class TheoryClassroomService {
           'CONFLICT',
           'TRAINER_ALREADY_IN_SESSION',
           'Complete your running session first',
+        );
+      }
+      if (await this.schedule.openTurnOfInstructor(actor.tenantId, actor.id)) {
+        throw new AppError(
+          'CONFLICT',
+          'INSTRUCTOR_DRIVING_IN_PROGRESS',
+          'You are teaching a driving turn: end it first',
         );
       }
       const now = this.clock.now();
@@ -351,6 +365,7 @@ export class TheoryClassroomService {
       code?: string;
       markAttended?: boolean;
       acknowledgeCapacityExceeded?: boolean;
+      acknowledgement?: WarningAcknowledgement | null;
     },
     meta: RequestMeta,
   ): Promise<string> {
@@ -373,6 +388,7 @@ export class TheoryClassroomService {
           requestId: input.requestId,
           applicationId,
           acknowledgeCapacityExceeded: input.acknowledgeCapacityExceeded,
+          acknowledgement: input.acknowledgement,
         },
         meta,
         { walkIn: true },

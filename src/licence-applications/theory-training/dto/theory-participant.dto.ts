@@ -17,8 +17,9 @@ import {
 import { Trim } from '../../../common/validation/validation-pipe.js';
 import { TheoryTrainingOutcome } from '../../../generated/prisma/enums.js';
 import { SCAN_CODE_MAX_LENGTH } from '../../student-id/domain/scan-code.js';
+import { AcknowledgeableDto } from '../../training-schedule/dto/warning-acknowledgement.dto.js';
 
-export class EnrolParticipantDto {
+export class EnrolParticipantDto extends AcknowledgeableDto {
   @IsUUID()
   requestId!: string;
 
@@ -31,7 +32,7 @@ export class EnrolParticipantDto {
   acknowledgeCapacityExceeded?: boolean;
 }
 
-export class EnrolParticipantsDto {
+export class EnrolParticipantsDto extends AcknowledgeableDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(50)
@@ -43,7 +44,7 @@ export class EnrolParticipantsDto {
   acknowledgeCapacityExceeded?: boolean;
 }
 
-export class ScheduleApplicationDto {
+export class ScheduleApplicationDto extends AcknowledgeableDto {
   @IsUUID()
   requestId!: string;
 
@@ -62,7 +63,12 @@ export class ReasonDto {
   reason!: string;
 }
 
-export class RescheduleParticipantDto extends ReasonDto {
+export class RescheduleParticipantDto extends AcknowledgeableDto {
+  @Trim()
+  @IsString()
+  @Length(1, 500)
+  reason!: string;
+
   @IsUUID()
   targetSessionId!: string;
 
@@ -85,7 +91,7 @@ export class ScanAttendanceDto {
   code!: string;
 }
 
-export class WalkInDto {
+export class WalkInDto extends AcknowledgeableDto {
   @IsUUID()
   requestId!: string;
 

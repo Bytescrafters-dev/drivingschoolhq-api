@@ -21,6 +21,10 @@ import {
   THEORY_TRAINING_REPOSITORY,
   type TheoryTrainingRepository,
 } from './interfaces/theory-training.repository.js';
+import {
+  TRAINING_SCHEDULE_REPOSITORY,
+  type TrainingScheduleRepository,
+} from '../training-schedule/interfaces/training-schedule.repository.js';
 import { TheoryBookingsService } from './theory-bookings.service.js';
 import {
   isApplicable,
@@ -63,6 +67,8 @@ export class TheoryApplicationsService {
   constructor(
     @Inject(THEORY_TRAINING_REPOSITORY)
     private readonly theory: TheoryTrainingRepository,
+    @Inject(TRAINING_SCHEDULE_REPOSITORY)
+    private readonly schedule: TrainingScheduleRepository,
     private readonly access: ApplicationAccess,
     private readonly progress: TheoryProgressService,
     private readonly bookings: TheoryBookingsService,
@@ -103,7 +109,7 @@ export class TheoryApplicationsService {
       throw new AppError('BAD_REQUEST', 'REASON_REQUIRED', 'Give a reason');
     }
     await this.tx.run(async () => {
-      await this.theory.lockScheduling(actor.tenantId);
+      await this.schedule.lock(actor.tenantId);
       const application = await this.openApplication(actor, applicationId);
       const outcome = await this.reopenLocked(actor, application, text, meta);
       if (outcome === 'NOT_COMPLETED') {
@@ -126,9 +132,9 @@ export class TheoryApplicationsService {
     return at !== null && at >= since;
   }
 
-  /** The theory scheduling lock: take it before any application lock. */
+  /** The tenant's training lock: take it before any application lock. */
   lockScheduling(tenantId: string): Promise<void> {
-    return this.theory.lockScheduling(tenantId);
+    return this.schedule.lock(tenantId);
   }
 
   /**

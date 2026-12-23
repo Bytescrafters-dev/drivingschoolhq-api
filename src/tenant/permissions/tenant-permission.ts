@@ -48,6 +48,20 @@ export const TenantPermission = {
   THEORY_TRAINING_RECORD: 'THEORY_TRAINING_RECORD',
   /** Correct attendance/outcomes and reopen theory training (reason required). */
   THEORY_TRAINING_CORRECT: 'THEORY_TRAINING_CORRECT',
+  /** Practical training: sessions, rosters, progress (administrative view). */
+  PRACTICAL_TRAINING_VIEW: 'PRACTICAL_TRAINING_VIEW',
+  /** Create/edit/cancel sessions, assign vehicles and instructors, book applicants. */
+  PRACTICAL_TRAINING_MANAGE: 'PRACTICAL_TRAINING_MANAGE',
+  /**
+   * Own assigned sessions: accept/decline, run them, book applicants, time
+   * driving, record outcomes. The instructor profile decides who can be
+   * assigned; this permission (or a role) alone never qualifies anyone.
+   */
+  PRACTICAL_TRAINING_TRAIN: 'PRACTICAL_TRAINING_TRAIN',
+  /** Attendance on any session of the branch (never driving or outcomes). */
+  PRACTICAL_TRAINING_RECORD: 'PRACTICAL_TRAINING_RECORD',
+  /** Correct records and reopen a class's practical training (reason required). */
+  PRACTICAL_TRAINING_CORRECT: 'PRACTICAL_TRAINING_CORRECT',
   /** Official written tests: appointments, results, the workspace (read). */
   WRITTEN_TEST_VIEW: 'WRITTEN_TEST_VIEW',
   /** Schedule, reschedule, cancel, fix appointments, record attendance/results. */

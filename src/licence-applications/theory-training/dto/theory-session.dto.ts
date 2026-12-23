@@ -18,12 +18,13 @@ import {
   PreferredLanguage,
   TheorySessionStatus,
 } from '../../../generated/prisma/enums.js';
+import { AcknowledgeableDto } from '../../training-schedule/dto/warning-acknowledgement.dto.js';
 import type { SessionInput, SessionPatch } from '../theory-sessions.service.js';
 
 const nullable = (_: unknown, value: unknown) =>
   value !== null && value !== undefined;
 
-class SessionDetailsDto {
+class SessionDetailsDto extends AcknowledgeableDto {
   @IsOptional()
   @Trim()
   @IsString()
@@ -82,7 +83,7 @@ export class UpdateTheorySessionDto extends SessionDetailsDto {
   acknowledgeCapacityBelowEnrolment?: boolean;
 }
 
-export class AssignTrainerDto {
+export class AssignTrainerDto extends AcknowledgeableDto {
   /** null removes the trainer. */
   @ValidateIf((_, value) => value !== null)
   @IsUUID()

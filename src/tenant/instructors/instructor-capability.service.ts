@@ -10,6 +10,7 @@ import { VehicleClassCatalogService } from '../../reference-data/vehicle-classes
 import { BranchCapabilityService } from '../branches/profile/branch-capability.service.js';
 import {
   INSTRUCTOR_PROFILE_REPOSITORY,
+  type InstructorPerson,
   type InstructorProfileRepository,
   type InstructorUser,
 } from './interfaces/instructor-profile.repository.js';
@@ -109,5 +110,42 @@ export class InstructorCapabilityService {
         `This instructor is not qualified for vehicle class ${vehicleClass!.code}`,
       );
     }
+  }
+
+  /**
+   * Everyone who holds a profile (or the instructor role) in the branch,
+   * each with why they can't teach the class now (null: they can). The
+   * same rules as `assertCanTeach`, for pickers.
+   */
+  async candidatesFor(
+    tenantId: string,
+    branchId: string,
+    vehicleClassId: string,
+  ): Promise<{ person: InstructorPerson; blocker: string | null }[]> {
+    const today = businessToday(this.clock.now());
+    const people = await this.profiles.listForBranch(tenantId, branchId);
+    return people.map((person) => {
+      const readiness = evaluateInstructorReadiness(
+        {
+          staffStatus: person.user.status,
+          profile: person.profile && {
+            status: person.profile.status,
+            licence: person.profile.currentLicence,
+            qualifiedClassCount: person.profile.qualifiedVehicleClassIds.length,
+          },
+        },
+        today,
+      );
+      return {
+        person,
+        blocker: !readiness.assignable
+          ? 'INSTRUCTOR_NOT_ASSIGNABLE'
+          : !worksInBranch(person.user, branchId)
+            ? 'INSTRUCTOR_NOT_IN_BRANCH'
+            : !person.profile!.qualifiedVehicleClassIds.includes(vehicleClassId)
+              ? 'INSTRUCTOR_NOT_QUALIFIED'
+              : null,
+      };
+    });
   }
 }

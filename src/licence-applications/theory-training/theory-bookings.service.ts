@@ -17,6 +17,13 @@ import {
   OPEN_STATUSES,
 } from '../applications/interfaces/licence-application.repository.js';
 import {
+  acknowledgedEntry,
+  assertAcknowledged,
+  type TrainingWarning,
+  type WarningAcknowledgement,
+} from '../training-schedule/domain/training-warnings.js';
+import { TrainingOverlapsService } from '../training-schedule/training-overlaps.service.js';
+import {
   checkCapacity,
   duplicateEnrolment,
   occupiedPeriod,
@@ -41,6 +48,8 @@ export interface EnrolInput {
   requestId: string | null;
   applicationId: string;
   acknowledgeCapacityExceeded?: boolean;
+  /** Overlaps with practical training. */
+  acknowledgement?: WarningAcknowledgement | null;
 }
 
 export interface AvailableSessions {
@@ -51,7 +60,7 @@ export interface AvailableSessions {
 /**
  * Booking applications into theory sessions (Chunk 11C): one enrolment
  * use case behind every entry point (application dropdown, roster, bulk,
- * walk-in, reschedule). Runs under the tenant's theory scheduling lock,
+ * walk-in, reschedule). Runs under the tenant's training lock,
  * then the application lock, so overlap and capacity checks are race-free
  * and consistent with application closure.
  */
@@ -65,6 +74,7 @@ export class TheoryBookingsService {
     private readonly sessions: TheorySessionAccess,
     private readonly access: ApplicationAccess,
     private readonly progress: TheoryProgressService,
+    private readonly overlaps: TrainingOverlapsService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -89,6 +99,7 @@ export class TheoryBookingsService {
     applicationIds: string[],
     acknowledgeCapacityExceeded: boolean,
     meta: RequestMeta,
+    acknowledgement?: WarningAcknowledgement | null,
   ): Promise<string[]> {
     const ids = [...new Set(applicationIds)].sort();
     return this.tx.run(async () => {
@@ -135,6 +146,14 @@ export class TheoryBookingsService {
         session,
         ready.length,
         acknowledgeCapacityExceeded,
+      );
+      await this.acknowledge(
+        actor,
+        session,
+        ready.map((r) => r.application),
+        null,
+        acknowledgement,
+        meta,
       );
       const created: string[] = [];
       for (const r of ready) {
@@ -204,6 +223,7 @@ export class TheoryBookingsService {
     reason: string,
     acknowledgeCapacityExceeded: boolean,
     meta: RequestMeta,
+    acknowledgement?: WarningAcknowledgement | null,
   ): Promise<string> {
     const text = required(reason);
     return this.tx.run(async () => {
@@ -238,6 +258,14 @@ export class TheoryBookingsService {
         target,
         1,
         acknowledgeCapacityExceeded,
+      );
+      await this.acknowledge(
+        actor,
+        target,
+        [application],
+        source.id,
+        acknowledgement,
+        meta,
       );
       await this.cancelBooking(
         actor,
@@ -384,6 +412,14 @@ export class TheoryBookingsService {
       1,
       input.acknowledgeCapacityExceeded ?? false,
     );
+    await this.acknowledge(
+      actor,
+      session,
+      [application],
+      null,
+      input.acknowledgement,
+      meta,
+    );
     const id = await this.book(
       actor,
       session,
@@ -455,6 +491,77 @@ export class TheoryBookingsService {
         'APPLICATION_SCHEDULE_CONFLICT',
         `${clashing.length} booked applicant(s) have another training session at that time`,
         { participantIds: clashing },
+      );
+    }
+  }
+
+  /** Practical training the session's booked applicants have at that time. */
+  async practicalOverlaps(
+    actor: AuthenticatedTenantUser,
+    session: SessionRow,
+    period: Period,
+  ): Promise<TrainingWarning[]> {
+    const warnings: TrainingWarning[] = [];
+    for (const p of await this.theory.sessionParticipants(
+      actor.tenantId,
+      session.id,
+    )) {
+      if (p.attendanceStatus !== 'PENDING') continue;
+      const application = await this.applications.lock(
+        actor.tenantId,
+        p.applicationId,
+      );
+      warnings.push(
+        ...(await this.practicalOverlap(actor, application!, period)),
+      );
+    }
+    return warnings;
+  }
+
+  private practicalOverlap(
+    actor: AuthenticatedTenantUser,
+    application: LockedApplication,
+    period: Period,
+  ): Promise<TrainingWarning[]> {
+    return this.overlaps.applicantWarnings(
+      actor,
+      { applicationId: application.id, customerId: application.customerId },
+      period,
+      { type: 'PRACTICAL' },
+    );
+  }
+
+  /** Practical overlaps need an acknowledgement (audited); never a refusal. */
+  private async acknowledge(
+    actor: AuthenticatedTenantUser,
+    session: SessionRow,
+    applications: LockedApplication[],
+    movingFromSessionId: string | null,
+    answer: WarningAcknowledgement | null | undefined,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const period = occupiedPeriod(session, this.clock.now());
+    const warnings: TrainingWarning[] = [];
+    for (const application of applications) {
+      warnings.push(
+        ...(await this.practicalOverlap(actor, application, period)),
+      );
+    }
+    const operation = movingFromSessionId
+      ? 'THEORY_RESCHEDULE'
+      : 'THEORY_ENROL';
+    assertAcknowledged(
+      operation,
+      [session.id, ...applications.map((a) => a.id)],
+      warnings,
+      answer,
+    );
+    if (warnings.length > 0) {
+      await this.sessions.record(
+        actor,
+        session,
+        meta,
+        acknowledgedEntry(operation, warnings),
       );
     }
   }

@@ -43,6 +43,10 @@ import {
   type LearnerPermitSummary,
   LearnerPermitProgressService,
 } from '../learner-permits/learner-permit-progress.service.js';
+import {
+  PracticalProgressService,
+  type PracticalState,
+} from '../practical-training/practical-progress.service.js';
 import { plannedStages, theoryFollowing } from './stage-rules.js';
 
 /** An application's stages, with derived summaries for implemented stages. */
@@ -52,6 +56,7 @@ export interface StageListing {
   theory: TheoryState | null;
   writtenTest: WrittenTestState | null;
   learnerPermit: LearnerPermitSummary | null;
+  practical: PracticalState | null;
 }
 
 export interface StageDeterminationInput {
@@ -84,6 +89,7 @@ export class ApplicationStagesService {
     private readonly theory: TheoryApplicationsService,
     private readonly writtenTests: WrittenTestProgressService,
     private readonly learnerPermits: LearnerPermitProgressService,
+    private readonly practical: PracticalProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -341,6 +347,7 @@ export class ApplicationStagesService {
       theory: await this.theoryProgress.state(tenantId, id),
       writtenTest: await this.writtenTests.state(tenantId, id),
       learnerPermit: await this.learnerPermits.summary(tenantId, id),
+      practical: await this.practical.state(tenantId, id),
     };
   }
 

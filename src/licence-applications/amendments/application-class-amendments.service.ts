@@ -30,6 +30,7 @@ import {
 import { ApplicationFinancesService } from '../finances/application-finances.service.js';
 import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { LearnerPermitProgressService } from '../learner-permits/learner-permit-progress.service.js';
+import { PracticalApplicationsService } from '../practical-training/practical-applications.service.js';
 import { ApplicationStagesService } from '../stages/application-stages.service.js';
 import {
   assertPriceAgreed,
@@ -58,9 +59,9 @@ export interface ClassAmendmentInput {
  * keep their row and history. Class changes, the price revision, the
  * amendment record and audit commit together.
  *
- * Later chunks reconcile their records here (9D stages and acknowledgements,
- * 9E checklist), and must refuse unsafe changes (e.g. a class with training,
- * tests or a permit in progress).
+ * Modules with per-class records reconcile them here (stages, medical,
+ * permits, practical training) and refuse unsafe changes (e.g. withdrawing a
+ * class the applicant is driving for right now).
  */
 @Injectable()
 export class ApplicationClassAmendmentsService {
@@ -75,6 +76,7 @@ export class ApplicationClassAmendmentsService {
     private readonly stages: ApplicationStagesService,
     private readonly medical: MedicalProgressService,
     private readonly learnerPermits: LearnerPermitProgressService,
+    private readonly practical: PracticalApplicationsService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -228,6 +230,15 @@ export class ApplicationClassAmendmentsService {
               meta,
             );
 
+      // A withdrawn class's practical bookings end with it (refused while
+      // the applicant is driving for it); its training history stays.
+      await this.practical.onClassesWithdrawn(
+        actor,
+        application,
+        withdrawn.map((r) => r.id),
+        meta,
+      );
+
       const now = this.clock.now();
       const created = await this.applications.addVehicleClasses(
         actor.tenantId,
@@ -285,6 +296,13 @@ export class ApplicationClassAmendmentsService {
       // withdrawn one stops counting (its permit history stays), and a
       // re-added one needs its earlier entitlement reconfirmed.
       await this.learnerPermits.sync(actor.tenantId, id);
+      // Practical training as well: a re-added class starts a new cycle.
+      await this.practical.onClassesChanged(
+        actor,
+        application,
+        reactivate,
+        meta,
+      );
       // Requested classes are facts later reviews depend on.
       await this.applications.bumpRevision(actor.tenantId, id);
       await this.access.record(actor, application.branchId, id, meta, {

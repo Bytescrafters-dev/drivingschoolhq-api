@@ -154,6 +154,31 @@ describe('tenant role permissions', () => {
     }
   });
 
+  it('lets every role take practical sessions (the profile decides who qualifies); front office runs them', () => {
+    const roles = (permission: TenantPermission) =>
+      Object.values(TenantRole)
+        .filter((role) => tenantRoleHasPermissions(role, [permission]))
+        .sort();
+    expect(roles(TenantPermission.PRACTICAL_TRAINING_TRAIN)).toEqual(
+      Object.values(TenantRole).sort(),
+    );
+    for (const permission of [
+      TenantPermission.PRACTICAL_TRAINING_VIEW,
+      TenantPermission.PRACTICAL_TRAINING_MANAGE,
+      TenantPermission.PRACTICAL_TRAINING_RECORD,
+      TenantPermission.PRACTICAL_TRAINING_CORRECT,
+    ]) {
+      expect(roles(permission)).toEqual(
+        [
+          TenantRole.ADMIN,
+          TenantRole.BRANCH_MANAGER,
+          TenantRole.FRONT_DESK,
+          TenantRole.OWNER,
+        ].sort(),
+      );
+    }
+  });
+
   it('lets office roles read learner permits; front office records them; managers correct; instructors get none', () => {
     const roles = (permission: TenantPermission) =>
       Object.values(TenantRole)

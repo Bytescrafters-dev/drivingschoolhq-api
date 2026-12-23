@@ -241,15 +241,9 @@ export interface PendingFeedbackEntry {
 /**
  * Written-test (theory) training: branch sessions, their bookings and
  * history, and theory-training reopenings. Scoped by tenant; callers check
- * branch access and take the tenant's theory scheduling lock for writes.
+ * branch access and take the tenant's training lock for writes (TrainingScheduleRepository).
  */
 export interface TheoryTrainingRepository {
-  /**
-   * Serialises all theory scheduling writes of a tenant for the rest of the
-   * transaction (overlap, capacity and lifecycle checks). Take it first.
-   */
-  lockScheduling(tenantId: string): Promise<void>;
-
   createSession(session: NewSession): Promise<string>;
   findSession(tenantId: string, id: string): Promise<SessionRow | null>;
   updateSession(

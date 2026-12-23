@@ -110,6 +110,17 @@ export interface VehicleRepository {
     page: { page: number; pageSize: number },
   ): Promise<{ items: Vehicle[]; total: number }>;
   findById(tenantId: string, id: string): Promise<Vehicle | null>;
+  findByIds(tenantId: string, ids: string[]): Promise<Vehicle[]>;
+  /**
+   * Vehicles of the class (retired ones excluded) that are the branch's own
+   * or have an open loan/rental to it, by registration. Whether each is free
+   * for a period is the availability service's job.
+   */
+  candidatesForClass(
+    tenantId: string,
+    branchId: string,
+    vehicleClassId: string,
+  ): Promise<Vehicle[]>;
   /** By canonical registration number (unique per tenant). */
   findByRegistration(
     tenantId: string,

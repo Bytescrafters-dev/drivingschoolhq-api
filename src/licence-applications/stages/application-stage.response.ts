@@ -6,6 +6,7 @@ import {
 import { toTheorySummaryResponse } from '../theory-training/theory-training.response.js';
 import { toWrittenTestSummaryResponse } from '../written-tests/written-test.response.js';
 import { toPermitSummaryResponse } from '../learner-permits/learner-permit.response.js';
+import { toPracticalSummaryResponse } from '../practical-training/practical-training.response.js';
 import type { StageListing } from './application-stages.service.js';
 import { effectiveApplicability } from './stage-rules.js';
 
@@ -14,7 +15,14 @@ import { effectiveApplicability } from './stage-rules.js';
  * catalogue order, classes by their catalogue order.
  */
 export function toStagesResponse(
-  { stages, medical, theory, writtenTest, learnerPermit }: StageListing,
+  {
+    stages,
+    medical,
+    theory,
+    writtenTest,
+    learnerPermit,
+    practical,
+  }: StageListing,
   /** Full medical summary only with MEDICAL_ASSESSMENTS_VIEW. */
   withMedicalDetails: boolean,
 ) {
@@ -80,6 +88,18 @@ export function toStagesResponse(
         ? {
             learnerPermit: learnerPermit
               ? toPermitSummaryResponse(learnerPermit)
+              : null,
+          }
+        : {}),
+      // This class's practical training, with the application's overall
+      // status (counts and codes, no feedback).
+      ...(s.stageType === 'PRACTICAL_TRAINING'
+        ? {
+            practical: practical
+              ? toPracticalSummaryResponse(
+                  practical,
+                  s.applicationVehicleClass?.id ?? null,
+                )
               : null,
           }
         : {}),

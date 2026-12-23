@@ -74,8 +74,9 @@ import {
   type ServiceStatus,
   serviceStatus,
 } from './maintenance/service-plan.js';
-import { assertNextReading, assertNotInFuture } from './odometer-rules.js';
+import { assertNotInFuture } from './odometer-rules.js';
 import { parseRegistrationNumber } from './registration-number.js';
+import { VehicleOdometerService } from './vehicle-odometer.service.js';
 import {
   evaluateVehicleReadiness,
   type VehicleReadiness,
@@ -186,6 +187,7 @@ export class VehiclesService {
     private readonly catalog: VehicleClassCatalogService,
     private readonly entitlements: TenantEntitlementsService,
     private readonly availability: VehicleAvailabilityService,
+    private readonly odometer: VehicleOdometerService,
     private readonly audit: TenantAuditService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
@@ -370,6 +372,7 @@ export class VehiclesService {
     return this.tx.run(async () => {
       const vehicle = await this.lockOperable(actor, id);
       if (vehicle.status === status) return this.view(actor, vehicle);
+      await this.availability.assertNotInTraining(actor.tenantId, id);
       const updated = await this.vehicles.setStatus(
         actor.tenantId,
         id,
@@ -403,6 +406,7 @@ export class VehiclesService {
         );
       }
       await this.availability.assertNoOpenBookings(actor.tenantId, id);
+      await this.availability.assertNoTraining(actor.tenantId, id);
       const updated = await this.vehicles.setStatus(
         actor.tenantId,
         id,
@@ -478,6 +482,7 @@ export class VehiclesService {
         );
       }
       await this.availability.assertNoOpenBookings(actor.tenantId, id);
+      await this.availability.assertNoTraining(actor.tenantId, id);
       const target = await this.lockActiveBranch(actor, branchId);
       await this.assertOffered(
         actor.tenantId,
@@ -611,27 +616,12 @@ export class VehiclesService {
    * handover or return): never below the current km (or `minKm`), never
    * before the latest reading. Updates the current odometer.
    */
-  async recordReading(
+  recordReading(
     vehicle: Vehicle,
     reading: Omit<NewOdometerReading, 'tenantId' | 'vehicleId'>,
     minKm?: number | null,
   ): Promise<OdometerReading> {
-    const latest = await this.vehicles.latestOdometerReading(
-      vehicle.tenantId,
-      vehicle.id,
-    );
-    assertNextReading({
-      readingKm: reading.readingKm,
-      recordedAt: reading.recordedAt,
-      currentKm: vehicle.currentOdometerKm,
-      latestReadingAt: latest?.recordedAt ?? null,
-      minKm,
-    });
-    return this.vehicles.recordOdometer({
-      ...reading,
-      tenantId: vehicle.tenantId,
-      vehicleId: vehicle.id,
-    });
+    return this.odometer.record(vehicle, reading, minKm);
   }
 
   /** Whether the actor works in the vehicle's home branch (any status). */

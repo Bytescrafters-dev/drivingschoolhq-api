@@ -83,6 +83,7 @@ export class ApplicationTheoryTrainingController {
         requestId: body.requestId,
         applicationId: id,
         acknowledgeCapacityExceeded: body.acknowledgeCapacityExceeded,
+        acknowledgement: body.acknowledgement,
       },
       meta,
     );

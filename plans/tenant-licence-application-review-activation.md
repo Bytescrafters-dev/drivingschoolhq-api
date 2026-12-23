@@ -275,3 +275,11 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
   (`LEARNER_PERMIT_HAS_RECORDS`).
 - Class amendments re-sync it: withdrawn classes stop counting, and a class added back needs its
   earlier entitlement reconfirmed.
+
+## Chunk 14 update: practical training stage
+
+- `GET …/stages`: each `PRACTICAL_TRAINING` item (one per class) has a `practical` summary: the
+  class's cycle, summary code and totals, plus the application's `overall` status. See
+  `plans/tenant-practical-training.md`.
+- Withdrawing a class or closing the application cancels outstanding practical bookings, and is
+  refused while the applicant is driving (`APPLICANT_DRIVING_IN_PROGRESS`).

@@ -7,7 +7,9 @@ import { TenantAuthCoreModule } from '../tenant/auth/tenant-auth-core.module.js'
 import { BranchesCoreModule } from '../tenant/branches/branches-core.module.js';
 import { BranchProfileCoreModule } from '../tenant/branches/profile/branch-profile-core.module.js';
 import { TenantContextModule } from '../tenant/context/tenant-context.module.js';
+import { InstructorsCoreModule } from '../tenant/instructors/instructors-core.module.js';
 import { TenantSequencesModule } from '../tenant/sequences/tenant-sequences.module.js';
+import { VehiclesCoreModule } from '../tenant/vehicles/vehicles-core.module.js';
 import { ApplicationClassAmendmentsController } from './amendments/application-class-amendments.controller.js';
 import { ApplicationClassAmendmentsService } from './amendments/application-class-amendments.service.js';
 import { ApplicationAccess } from './applications/application-access.service.js';
@@ -70,6 +72,24 @@ import {
   LearnerPermitsController,
 } from './learner-permits/learner-permits.controller.js';
 import { LearnerPermitsService } from './learner-permits/learner-permits.service.js';
+import { ApplicationPracticalTrainingController } from './practical-training/application-practical-training.controller.js';
+import { PrismaPracticalTrainingRepository } from './practical-training/infra/prisma-practical-training.repository.js';
+import { PRACTICAL_TRAINING_REPOSITORY } from './practical-training/interfaces/practical-training.repository.js';
+import { PracticalApplicationsService } from './practical-training/practical-applications.service.js';
+import { PracticalAttendanceService } from './practical-training/practical-attendance.service.js';
+import { PracticalBookingsService } from './practical-training/practical-bookings.service.js';
+import { PracticalDrivingService } from './practical-training/practical-driving.service.js';
+import { PracticalExecutionController } from './practical-training/practical-execution.controller.js';
+import { PracticalExecutionService } from './practical-training/practical-execution.service.js';
+import { PracticalProgressService } from './practical-training/practical-progress.service.js';
+import { PracticalReadinessService } from './practical-training/practical-readiness.service.js';
+import { PracticalResourcesService } from './practical-training/practical-resources.service.js';
+import { PracticalSessionAccess } from './practical-training/practical-session-access.service.js';
+import { PracticalSessionsController } from './practical-training/practical-sessions.controller.js';
+import { PracticalSessionsService } from './practical-training/practical-sessions.service.js';
+import { PrismaTrainingScheduleRepository } from './training-schedule/infra/prisma-training-schedule.repository.js';
+import { TRAINING_SCHEDULE_REPOSITORY } from './training-schedule/interfaces/training-schedule.repository.js';
+import { TrainingOverlapsService } from './training-schedule/training-overlaps.service.js';
 import { StudentIdController } from './student-id/student-id.controller.js';
 import { StudentIdService } from './student-id/student-id.service.js';
 import { ApplicationStagesController } from './stages/application-stages.controller.js';
@@ -83,8 +103,9 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * customers (never the reverse) and reads the global regulatory
  * configuration through RegulatoryConfigReader only. Also the Student
  * Training ID (print data and scan lookup)
- * medical assessments (Chunk 10), written test training (Chunk 11) and the
- * official written test (Chunk 12). Customer finances here
+ * medical assessments (Chunk 10), written test training (Chunk 11), the
+ * official written test (Chunk 12), learner permits (Chunk 13) and practical
+ * training (Chunk 14, which uses the vehicle and instructor modules' rules). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -98,6 +119,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     TenantAuditModule,
     TenantContextModule,
     StorageModule,
+    InstructorsCoreModule,
+    VehiclesCoreModule,
   ],
   // The options controller first: GET …/options must not match GET …/:id.
   controllers: [
@@ -119,6 +142,9 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     WrittenTestsController,
     ApplicationLearnerPermitsController,
     LearnerPermitsController,
+    PracticalSessionsController,
+    PracticalExecutionController,
+    ApplicationPracticalTrainingController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -145,6 +171,25 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     LearnerPermitProgressService,
     LearnerPermitReadinessService,
     LearnerPermitsService,
+    TrainingOverlapsService,
+    PracticalSessionAccess,
+    PracticalResourcesService,
+    PracticalReadinessService,
+    PracticalProgressService,
+    PracticalBookingsService,
+    PracticalSessionsService,
+    PracticalAttendanceService,
+    PracticalExecutionService,
+    PracticalDrivingService,
+    PracticalApplicationsService,
+    {
+      provide: TRAINING_SCHEDULE_REPOSITORY,
+      useClass: PrismaTrainingScheduleRepository,
+    },
+    {
+      provide: PRACTICAL_TRAINING_REPOSITORY,
+      useClass: PrismaPracticalTrainingRepository,
+    },
     {
       provide: LEARNER_PERMIT_REPOSITORY,
       useClass: PrismaLearnerPermitRepository,

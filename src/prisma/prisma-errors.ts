@@ -20,6 +20,14 @@ export function violatedUniqueIndex(
   return candidates.find((name) => meta.includes(name)) ?? 'UNKNOWN';
 }
 
+/** Whether the interactive transaction ran out of time (rolled back). */
+export function isTransactionTimeout(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === 'P2028'
+  );
+}
+
 /**
  * Whether Postgres aborted the transaction because of a deadlock or a
  * serialization/write conflict (Prisma P2034). Safe to retry.

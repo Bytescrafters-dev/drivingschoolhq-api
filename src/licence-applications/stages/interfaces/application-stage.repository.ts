@@ -91,6 +91,13 @@ export interface ApplicationStageRepository {
     stageType: ApplicationStageType,
     progressStatus: StageProgressStatus,
   ): Promise<number>;
+  /** The same for one stage (class-specific progress, e.g. practical training). */
+  setStageProgress(
+    tenantId: string,
+    applicationId: string,
+    stageId: string,
+    progressStatus: StageProgressStatus,
+  ): Promise<void>;
   addDetermination(input: {
     tenantId: string;
     applicationId: string;

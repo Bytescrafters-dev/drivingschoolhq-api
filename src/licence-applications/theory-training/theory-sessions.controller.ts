@@ -158,6 +158,7 @@ export class TheorySessionsController {
       body.trainerTenantUserId,
       body.reason ?? null,
       meta,
+      body.acknowledgement,
     );
     return this.detail(actor, id);
   }

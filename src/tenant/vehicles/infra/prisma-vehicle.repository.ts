@@ -172,6 +172,46 @@ export class PrismaVehicleRepository implements VehicleRepository {
     });
   }
 
+  findByIds(tenantId: string, ids: string[]): Promise<Vehicle[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.tx.client.vehicle.findMany({
+      where: { tenantId, id: { in: ids } },
+      select: VEHICLE_SELECT,
+    });
+  }
+
+  candidatesForClass(
+    tenantId: string,
+    branchId: string,
+    vehicleClassId: string,
+  ): Promise<Vehicle[]> {
+    return this.tx.client.vehicle.findMany({
+      where: {
+        tenantId,
+        vehicleClassId,
+        status: { not: VehicleStatus.RETIRED },
+        OR: [
+          { homeBranchId: branchId },
+          {
+            accesses: {
+              some: {
+                branchId,
+                status: {
+                  in: [
+                    VehicleBookingStatus.SCHEDULED,
+                    VehicleBookingStatus.ACTIVE,
+                  ],
+                },
+              },
+            },
+          },
+        ],
+      },
+      select: VEHICLE_SELECT,
+      orderBy: [{ registrationNumber: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   findByRegistration(
     tenantId: string,
     registrationNumber: string,

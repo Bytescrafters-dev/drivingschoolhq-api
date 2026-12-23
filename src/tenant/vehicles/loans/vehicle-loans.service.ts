@@ -225,16 +225,18 @@ export class VehicleLoansService {
       );
       await this.assertBorrowerServes(actor, borrower, vehicle);
       await this.availability.assertFree(actor.tenantId, vehicleId, period);
-      const loan = await this.loans.create({
-        tenantId: actor.tenantId,
-        vehicleId,
-        lenderBranchId: vehicle.homeBranchId!,
-        branchId: borrower.id,
-        startsAt: period.startsAt,
-        endsAt: period.endsAt,
-        notes: blankToNull(input.notes),
-        createdByTenantUserId: actor.id,
-      });
+      const loan = await this.availability.keepingTraining(vehicle, () =>
+        this.loans.create({
+          tenantId: actor.tenantId,
+          vehicleId,
+          lenderBranchId: vehicle.homeBranchId!,
+          branchId: borrower.id,
+          startsAt: period.startsAt,
+          endsAt: period.endsAt,
+          notes: blankToNull(input.notes),
+          createdByTenantUserId: actor.id,
+        }),
+      );
       await this.audited(
         actor,
         loan,
@@ -261,7 +263,7 @@ export class VehicleLoansService {
     if (input.endsAt != null) change.endsAt = new Date(input.endsAt);
     if (input.notes !== undefined) change.notes = blankToNull(input.notes);
     return this.tx.run(async () => {
-      const { loan } = await this.lockLoan(actor, id, 'MANAGE');
+      const { loan, vehicle } = await this.lockLoan(actor, id, 'MANAGE');
       assertEditable(loan, change);
       const next = { ...loan, ...change };
       const periodChanged =
@@ -281,7 +283,9 @@ export class VehicleLoansService {
       if (Object.keys(changes).length === 0) {
         return this.view(actor, loan, await this.sidesOf(actor));
       }
-      const updated = await this.loans.update(actor.tenantId, id, change);
+      const updated = await this.availability.keepingTraining(vehicle, () =>
+        this.loans.update(actor.tenantId, id, change),
+      );
       await this.audited(
         actor,
         updated,
@@ -305,6 +309,7 @@ export class VehicleLoansService {
     return this.tx.run(async () => {
       const { loan, vehicle } = await this.lockLoan(actor, id, 'OPERATE');
       assertCanHandOver(loan, at);
+      await this.availability.assertNotInTraining(actor.tenantId, vehicle.id);
       if (vehicle.status !== VehicleStatus.ACTIVE) {
         throw new AppError(
           'CONFLICT',
@@ -338,14 +343,16 @@ export class VehicleLoansService {
         recordedByTenantUserId: actor.id,
         notes: null,
       });
-      const updated = await this.loans.handOver(actor.tenantId, id, {
-        handedOverAt: at,
-        handoverOdometerKm: input.odometerKm,
-        handedOverByTenantUserId: actor.id,
-        ...(input.notes !== undefined
-          ? { notes: blankToNull(input.notes) }
-          : {}),
-      });
+      const updated = await this.availability.keepingTraining(vehicle, () =>
+        this.loans.handOver(actor.tenantId, id, {
+          handedOverAt: at,
+          handoverOdometerKm: input.odometerKm,
+          handedOverByTenantUserId: actor.id,
+          ...(input.notes !== undefined
+            ? { notes: blankToNull(input.notes) }
+            : {}),
+        }),
+      );
       await this.audited(
         actor,
         updated,
@@ -368,6 +375,7 @@ export class VehicleLoansService {
     return this.tx.run(async () => {
       const { loan, vehicle } = await this.lockLoan(actor, id, 'OPERATE');
       assertCanReturn(loan, at);
+      await this.availability.assertNotInTraining(actor.tenantId, vehicle.id);
       await this.vehicles.recordReading(
         vehicle,
         {
@@ -410,13 +418,15 @@ export class VehicleLoansService {
     meta: RequestMeta,
   ): Promise<LoanView> {
     return this.tx.run(async () => {
-      const { loan } = await this.lockLoan(actor, id, 'MANAGE');
+      const { loan, vehicle } = await this.lockLoan(actor, id, 'MANAGE');
       assertCancellable(loan);
-      const updated = await this.loans.cancel(actor.tenantId, id, {
-        cancelledAt: this.clock.now(),
-        cancelReason: blankToNull(reason),
-        cancelledByTenantUserId: actor.id,
-      });
+      const updated = await this.availability.keepingTraining(vehicle, () =>
+        this.loans.cancel(actor.tenantId, id, {
+          cancelledAt: this.clock.now(),
+          cancelReason: blankToNull(reason),
+          cancelledByTenantUserId: actor.id,
+        }),
+      );
       await this.audited(
         actor,
         updated,
