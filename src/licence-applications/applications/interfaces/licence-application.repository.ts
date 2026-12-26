@@ -271,6 +271,16 @@ export interface LicenceApplicationRepository {
     status: 'ACTIVE' | 'WITHDRAWN',
     at: Date,
   ): Promise<void>;
+  /**
+   * COMPLETED (an effective practical test pass) or back to ACTIVE; only
+   * between those two statuses (a withdrawn class is never touched).
+   */
+  setVehicleClassCompletion(
+    tenantId: string,
+    applicationId: string,
+    id: string,
+    completed: boolean,
+  ): Promise<void>;
   /** The recorded existing licence (lean: one relation). */
   findExistingLicence(
     tenantId: string,

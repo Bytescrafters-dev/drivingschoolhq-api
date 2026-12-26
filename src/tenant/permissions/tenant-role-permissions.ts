@@ -43,6 +43,17 @@ const PRACTICAL_DESK = [
 /** Official written tests: front office records them; managers correct. */
 const WRITTEN_TEST_DESK = [P.WRITTEN_TEST_VIEW, P.WRITTEN_TEST_MANAGE] as const;
 
+/**
+ * Official practical tests: front office schedules and records; anyone in
+ * the branch with RECORD (instructors too, whatever classes they teach)
+ * records the official result; managers correct.
+ */
+const PRACTICAL_TEST_DESK = [
+  P.PRACTICAL_TEST_VIEW,
+  P.PRACTICAL_TEST_SCHEDULE,
+  P.PRACTICAL_TEST_RECORD,
+] as const;
+
 /** Learner permits: front office records them; managers correct. */
 const LEARNER_PERMIT_DESK = [
   P.LEARNER_PERMIT_VIEW,
@@ -82,6 +93,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...PRACTICAL_DESK,
     ...WRITTEN_TEST_DESK,
     P.WRITTEN_TEST_CORRECT,
+    ...PRACTICAL_TEST_DESK,
+    P.PRACTICAL_TEST_CORRECT,
     ...LEARNER_PERMIT_DESK,
     P.LEARNER_PERMIT_CORRECT,
     ...APPLICATION_FINANCE,
@@ -100,6 +113,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...PRACTICAL_DESK,
     ...WRITTEN_TEST_DESK,
     P.WRITTEN_TEST_CORRECT,
+    ...PRACTICAL_TEST_DESK,
+    P.PRACTICAL_TEST_CORRECT,
     ...LEARNER_PERMIT_DESK,
     P.LEARNER_PERMIT_CORRECT,
     ...APPLICATION_FINANCE,
@@ -114,6 +129,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...THEORY_DESK,
     ...PRACTICAL_DESK,
     ...WRITTEN_TEST_DESK,
+    ...PRACTICAL_TEST_DESK,
     ...LEARNER_PERMIT_DESK,
     ...APPLICATION_FINANCE,
   ],
@@ -126,6 +142,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.THEORY_TRAINING_TRAIN,
     P.PRACTICAL_TRAINING_TRAIN,
     P.WRITTEN_TEST_VIEW,
+    P.PRACTICAL_TEST_VIEW,
+    P.PRACTICAL_TEST_RECORD,
   ],
   [TenantRole.ACCOUNTANT]: [
     P.INSTRUCTORS_VIEW,
@@ -134,6 +152,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.APPLICATIONS_VIEW,
     P.PRACTICAL_TRAINING_TRAIN,
     P.WRITTEN_TEST_VIEW,
+    P.PRACTICAL_TEST_VIEW,
     P.LEARNER_PERMIT_VIEW,
     ...APPLICATION_FINANCE,
   ],

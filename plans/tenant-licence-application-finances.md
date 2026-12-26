@@ -432,3 +432,13 @@ HistoryItem = {
   a payment.
 - Correcting or voiding a permit with a fee returns `financialReviewRequired: true`; nothing is
   reversed automatically.
+
+## Chunk 15 update: practical test re-examination fee
+
+- A new price revision reason `PRACTICAL_TEST_REEXAMINATION_FEE` links to the failed practical
+  test attempt it follows (`practicalTestAttemptId` in the price history; one fee per failed
+  attempt).
+- It is created with the result or later (`plans/tenant-practical-tests.md` §2.2/§2.5). It
+  raises the agreed total and is never a payment.
+- Correcting an attempt with a fee returns `financialReviewRequired: true`; nothing is reversed
+  automatically.

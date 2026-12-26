@@ -397,6 +397,23 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     });
   }
 
+  async setVehicleClassCompletion(
+    tenantId: string,
+    applicationId: string,
+    id: string,
+    completed: boolean,
+  ): Promise<void> {
+    await this.tx.client.applicationVehicleClass.updateMany({
+      where: {
+        tenantId,
+        applicationId,
+        id,
+        status: completed ? 'ACTIVE' : 'COMPLETED',
+      },
+      data: { status: completed ? 'COMPLETED' : 'ACTIVE' },
+    });
+  }
+
   async findExistingLicence(
     tenantId: string,
     applicationId: string,

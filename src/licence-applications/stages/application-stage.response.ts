@@ -7,6 +7,7 @@ import { toTheorySummaryResponse } from '../theory-training/theory-training.resp
 import { toWrittenTestSummaryResponse } from '../written-tests/written-test.response.js';
 import { toPermitSummaryResponse } from '../learner-permits/learner-permit.response.js';
 import { toPracticalSummaryResponse } from '../practical-training/practical-training.response.js';
+import { toPracticalTestStageResponse } from '../practical-tests/practical-test.response.js';
 import type { StageListing } from './application-stages.service.js';
 import { effectiveApplicability } from './stage-rules.js';
 
@@ -22,6 +23,7 @@ export function toStagesResponse(
     writtenTest,
     learnerPermit,
     practical,
+    practicalTest,
   }: StageListing,
   /** Full medical summary only with MEDICAL_ASSESSMENTS_VIEW. */
   withMedicalDetails: boolean,
@@ -98,6 +100,18 @@ export function toStagesResponse(
             practical: practical
               ? toPracticalSummaryResponse(
                   practical,
+                  s.applicationVehicleClass?.id ?? null,
+                )
+              : null,
+          }
+        : {}),
+      // This class's official practical test, with the application's overall
+      // position (the licence issuance prerequisite; no money).
+      ...(s.stageType === 'PRACTICAL_TEST'
+        ? {
+            practicalTest: practicalTest
+              ? toPracticalTestStageResponse(
+                  practicalTest,
                   s.applicationVehicleClass?.id ?? null,
                 )
               : null,

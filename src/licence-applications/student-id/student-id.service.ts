@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { AppError } from '../../common/errors/app-error.js';
 import type { RequestMeta } from '../../common/http/request-meta.js';
 import { ApplicationVehicleClassStatus } from '../../generated/prisma/enums.js';
 import type { SignedUrl } from '../../storage/interfaces/object-storage.js';
@@ -19,9 +18,8 @@ import {
   type ApplicationScanView,
   LICENCE_APPLICATION_REPOSITORY,
   type LicenceApplicationRepository,
-  type ScanLookup,
 } from '../applications/interfaces/licence-application.repository.js';
-import { formatScanCode, parseScanCode } from './domain/scan-code.js';
+import { formatScanCode, scanLookupOf } from './domain/scan-code.js';
 
 export interface StudentIdCard {
   school: { displayName: string; dsCode: string };
@@ -117,7 +115,7 @@ export class StudentIdService {
     const application = await this.applications.findScanView(
       actor.tenantId,
       branch.id,
-      lookupOf(input),
+      scanLookupOf(input),
     );
     if (!application) throw applicationNotFound();
     return {
@@ -137,44 +135,4 @@ export class StudentIdService {
       ? this.storage.signedUrl(tenantId, fileId, 'inline')
       : Promise.resolve(null);
   }
-}
-
-const APPLICATION_NUMBER = /^LA-\d{6,}$/;
-
-function lookupOf(input: {
-  code?: string;
-  applicationNumber?: string;
-}): ScanLookup {
-  const hasCode = input.code !== undefined;
-  if (hasCode === (input.applicationNumber !== undefined)) {
-    throw new AppError(
-      'BAD_REQUEST',
-      'VALIDATION_FAILED',
-      'Send either the scanned code or the application number',
-    );
-  }
-  if (hasCode) {
-    const scanIdentifier = parseScanCode(input.code!);
-    if (!scanIdentifier) {
-      throw new AppError(
-        'BAD_REQUEST',
-        'SCAN_CODE_INVALID',
-        'This is not a Student Training ID code',
-      );
-    }
-    return { scanIdentifier };
-  }
-  // "LA000123" (hyphen omitted, as the list search allows) means LA-000123.
-  const applicationNumber = input
-    .applicationNumber!.trim()
-    .toUpperCase()
-    .replace(/^LA(?=\d)/, 'LA-');
-  if (!APPLICATION_NUMBER.test(applicationNumber)) {
-    throw new AppError(
-      'BAD_REQUEST',
-      'VALIDATION_FAILED',
-      'Application numbers look like LA-000123',
-    );
-  }
-  return { applicationNumber };
 }

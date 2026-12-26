@@ -51,6 +51,7 @@ import {
 } from '../stages/application-stages.service.js';
 import { TheoryBookingsService } from '../theory-training/theory-bookings.service.js';
 import { PracticalApplicationsService } from '../practical-training/practical-applications.service.js';
+import { PracticalTestsService } from '../practical-tests/practical-tests.service.js';
 import {
   ApplicationAccess,
   applicationNotFound,
@@ -157,6 +158,7 @@ export class LicenceApplicationsService {
     private readonly eligibility: ApplicationEligibilityService,
     private readonly theoryBookings: TheoryBookingsService,
     private readonly practical: PracticalApplicationsService,
+    private readonly practicalTests: PracticalTestsService,
     private readonly documents: ApplicationDocumentsService,
     private readonly storage: StorageService,
     private readonly tx: TransactionManager,
@@ -705,6 +707,13 @@ export class LicenceApplicationsService {
       );
       // Practical bookings too; refused while the applicant is driving.
       await this.practical.onApplicationClosing(
+        actor,
+        application,
+        `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,
+        meta,
+      );
+      // Planned practical tests end too (awaited results and history stay).
+      await this.practicalTests.onApplicationClosing(
         actor,
         application,
         `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,

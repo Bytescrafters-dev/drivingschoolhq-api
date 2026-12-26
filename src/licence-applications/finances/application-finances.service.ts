@@ -483,7 +483,11 @@ export class ApplicationFinancesService {
     reasonCode: PackagePriceReason,
     notes: string | null,
     meta: RequestMeta,
-    link: { writtenTestAttemptId?: string; learnerPermitId?: string } = {},
+    link: {
+      writtenTestAttemptId?: string;
+      learnerPermitId?: string;
+      practicalTestAttemptId?: string;
+    } = {},
   ): Promise<string> {
     const position = await this.position(actor.tenantId, application.id);
     const summary = summarize(position);
@@ -513,6 +517,7 @@ export class ApplicationFinancesService {
       agreedByTenantUserId: actor.id,
       writtenTestAttemptId: link.writtenTestAttemptId ?? null,
       learnerPermitId: link.learnerPermitId ?? null,
+      practicalTestAttemptId: link.practicalTestAttemptId ?? null,
     });
     await this.access.record(
       actor,

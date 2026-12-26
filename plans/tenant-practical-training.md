@@ -243,3 +243,10 @@ Each application queue returns at most 200 rows; `counts` is always the full num
 
 The session detail (returned by the command), session lists, my sessions, follow-ups, the
 application's stages and practical overview, and the vehicle after a start or completion.
+
+## Chunk 15 update: practical test pass
+
+- A practical test pass (`plans/tenant-practical-tests.md`) completes the class. The student's
+  **upcoming** SCHEDULED bookings for that class are then cancelled (reason "The class passed its
+  practical test"). The sessions themselves stay for the other students.
+- Bookings are not restored if the pass is later corrected. A completed class can't be booked.

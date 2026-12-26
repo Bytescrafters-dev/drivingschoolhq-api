@@ -283,3 +283,15 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
   `plans/tenant-practical-training.md`.
 - Withdrawing a class or closing the application cancels outstanding practical bookings, and is
   refused while the applicant is driving (`APPLICANT_DRIVING_IN_PROGRESS`).
+
+## Chunk 15 update: practical test stage
+
+- `GET …/stages`: each `PRACTICAL_TEST` item (one per class) has a `practicalTest` summary:
+  `{ class: ClassRow, overall: Summary }` (summary code, current appointment, last outcome,
+  effective pass). See `plans/tenant-practical-tests.md`.
+- An effective pass sets the stage COMPLETED and the application class `COMPLETED`. Correcting
+  the pass or raising a review reopens both.
+- Determining the stage EXEMPT is refused while the class has a pass or an open appointment
+  (`PRACTICAL_TEST_HAS_RECORDS`).
+- Withdrawing a class or closing the application cancels its SCHEDULED practical tests. A
+  completed class can't be withdrawn.

@@ -539,21 +539,38 @@ export class PracticalBookingsService {
     applicationVehicleClassIds: string[],
     reason: string,
     meta: RequestMeta,
+    options: { upcomingOnly?: boolean } = {},
   ): Promise<number> {
-    const bookings = await this.practical.classParticipants(
+    let bookings = await this.practical.classParticipants(
       actor.tenantId,
       applicationVehicleClassIds,
     );
-    const turns = await this.practical.turnsOfParticipants(
-      actor.tenantId,
-      bookings.map((b) => b.id),
-    );
-    if (turns.some((t) => t.endedAt === null)) {
-      throw new AppError(
-        'CONFLICT',
-        'APPLICANT_DRIVING_IN_PROGRESS',
-        'The applicant is driving right now: the instructor must end that turn first',
+    if (options.upcomingOnly) {
+      // Only sessions that haven't started: running or past ones (and any
+      // driving in them) keep their bookings for attendance and feedback.
+      const now = this.clock.now();
+      const upcoming = new Set(
+        (
+          await this.practical.findSessions(actor.tenantId, [
+            ...new Set(bookings.map((b) => b.sessionId)),
+          ])
+        )
+          .filter((s) => s.status === 'SCHEDULED' && s.scheduledStartAt > now)
+          .map((s) => s.id),
       );
+      bookings = bookings.filter((b) => upcoming.has(b.sessionId));
+    } else {
+      const turns = await this.practical.turnsOfParticipants(
+        actor.tenantId,
+        bookings.map((b) => b.id),
+      );
+      if (turns.some((t) => t.endedAt === null)) {
+        throw new AppError(
+          'CONFLICT',
+          'APPLICANT_DRIVING_IN_PROGRESS',
+          'The applicant is driving right now: the instructor must end that turn first',
+        );
+      }
     }
     const cancelled: string[] = [];
     for (const b of bookings) {

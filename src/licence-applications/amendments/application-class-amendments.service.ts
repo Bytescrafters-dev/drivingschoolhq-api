@@ -31,6 +31,7 @@ import { ApplicationFinancesService } from '../finances/application-finances.ser
 import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { LearnerPermitProgressService } from '../learner-permits/learner-permit-progress.service.js';
 import { PracticalApplicationsService } from '../practical-training/practical-applications.service.js';
+import { PracticalTestsService } from '../practical-tests/practical-tests.service.js';
 import { ApplicationStagesService } from '../stages/application-stages.service.js';
 import {
   assertPriceAgreed,
@@ -77,6 +78,7 @@ export class ApplicationClassAmendmentsService {
     private readonly medical: MedicalProgressService,
     private readonly learnerPermits: LearnerPermitProgressService,
     private readonly practical: PracticalApplicationsService,
+    private readonly practicalTests: PracticalTestsService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -238,6 +240,14 @@ export class ApplicationClassAmendmentsService {
         withdrawn.map((r) => r.id),
         meta,
       );
+      // Their planned practical tests too (an awaited result stays; history
+      // and passes are kept).
+      await this.practicalTests.onClassesWithdrawn(
+        actor,
+        application,
+        withdrawn.map((r) => r.id),
+        meta,
+      );
 
       const now = this.clock.now();
       const created = await this.applications.addVehicleClasses(
@@ -303,6 +313,8 @@ export class ApplicationClassAmendmentsService {
         reactivate,
         meta,
       );
+      // Practical test stages for the remaining / added classes.
+      await this.practicalTests.onClassesChanged(actor, application, meta);
       // Requested classes are facts later reviews depend on.
       await this.applications.bumpRevision(actor.tenantId, id);
       await this.access.record(actor, application.branchId, id, meta, {

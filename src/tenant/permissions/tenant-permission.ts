@@ -68,6 +68,17 @@ export const TenantPermission = {
   WRITTEN_TEST_MANAGE: 'WRITTEN_TEST_MANAGE',
   /** Correct recorded results and record past exams (reason required). */
   WRITTEN_TEST_CORRECT: 'WRITTEN_TEST_CORRECT',
+  /** Official practical tests: the trial-day workspace, appointments, results (read). */
+  PRACTICAL_TEST_VIEW: 'PRACTICAL_TEST_VIEW',
+  /** Schedule, reschedule, cancel and update practical test appointments. */
+  PRACTICAL_TEST_SCHEDULE: 'PRACTICAL_TEST_SCHEDULE',
+  /**
+   * Check-in, absence, conduct, the trial vehicle and the official result. No
+   * instructor qualification or assignment is involved.
+   */
+  PRACTICAL_TEST_RECORD: 'PRACTICAL_TEST_RECORD',
+  /** Correct recorded outcomes and raise / resolve reviews (reason required). */
+  PRACTICAL_TEST_CORRECT: 'PRACTICAL_TEST_CORRECT',
   /** Learner permits: history, per-class validity/readiness, the copy. */
   LEARNER_PERMIT_VIEW: 'LEARNER_PERMIT_VIEW',
   /** Record permits, endorsements, subsequent permits, continuity, copies. */

@@ -18,6 +18,7 @@ import type {
 
 const FEE_INDEX = 'package_price_revisions_written_test_fee_key';
 const PERMIT_FEE_INDEX = 'package_price_revisions_learner_permit_fee_key';
+const PRACTICAL_FEE_INDEX = 'package_price_revisions_practical_test_fee_key';
 const CLIENT_REQUEST_INDEX =
   'application_ledger_entries_tenantId_clientRequestId_key';
 
@@ -160,12 +161,23 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
       });
       return row.id;
     } catch (error) {
-      const index = violatedUniqueIndex(error, [FEE_INDEX, PERMIT_FEE_INDEX]);
+      const index = violatedUniqueIndex(error, [
+        FEE_INDEX,
+        PERMIT_FEE_INDEX,
+        PRACTICAL_FEE_INDEX,
+      ]);
       if (index === FEE_INDEX) {
         throw new AppError(
           'CONFLICT',
           'WRITTEN_TEST_FEE_ALREADY_RECORDED',
           'A re-examination fee is already recorded for this exam',
+        );
+      }
+      if (index === PRACTICAL_FEE_INDEX) {
+        throw new AppError(
+          'CONFLICT',
+          'PRACTICAL_TEST_REEXAM_FEE_ALREADY_RECORDED',
+          'A re-examination fee is already recorded for this practical test',
         );
       }
       if (index === PERMIT_FEE_INDEX) {
@@ -185,6 +197,16 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
   ): Promise<{ id: string } | null> {
     return this.tx.client.applicationPackagePriceRevision.findFirst({
       where: { tenantId, learnerPermitId: permitId },
+      select: { id: true },
+    });
+  }
+
+  practicalFeeRevisionFor(
+    tenantId: string,
+    attemptId: string,
+  ): Promise<{ id: string } | null> {
+    return this.tx.client.applicationPackagePriceRevision.findFirst({
+      where: { tenantId, practicalTestAttemptId: attemptId },
       select: { id: true },
     });
   }
@@ -328,6 +350,7 @@ export class PrismaApplicationFinanceRepository implements ApplicationFinanceRep
         notes: true,
         writtenTestAttemptId: true,
         learnerPermitId: true,
+        practicalTestAttemptId: true,
         agreedBy: PERSON,
         agreedAt: true,
       },

@@ -47,6 +47,10 @@ import {
   PracticalProgressService,
   type PracticalState,
 } from '../practical-training/practical-progress.service.js';
+import {
+  PracticalTestProgressService,
+  type PracticalTestState,
+} from '../practical-tests/practical-test-progress.service.js';
 import { plannedStages, theoryFollowing } from './stage-rules.js';
 
 /** An application's stages, with derived summaries for implemented stages. */
@@ -57,6 +61,7 @@ export interface StageListing {
   writtenTest: WrittenTestState | null;
   learnerPermit: LearnerPermitSummary | null;
   practical: PracticalState | null;
+  practicalTest: PracticalTestState | null;
 }
 
 export interface StageDeterminationInput {
@@ -90,6 +95,7 @@ export class ApplicationStagesService {
     private readonly writtenTests: WrittenTestProgressService,
     private readonly learnerPermits: LearnerPermitProgressService,
     private readonly practical: PracticalProgressService,
+    private readonly practicalTests: PracticalTestProgressService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -288,6 +294,23 @@ export class ApplicationStagesService {
           'This application has recorded learner permits',
         );
       }
+      if (
+        stage.stageType === ApplicationStageType.PRACTICAL_TEST &&
+        input.applicability === StageApplicability.EXEMPT &&
+        stage.applicationVehicleClassId &&
+        (await this.practicalTests.hasRecords(
+          actor.tenantId,
+          id,
+          stage.applicationVehicleClassId,
+        ))
+      ) {
+        // A recorded pass or an open appointment says otherwise.
+        throw new AppError(
+          'CONFLICT',
+          'PRACTICAL_TEST_HAS_RECORDS',
+          'This class has a practical test pass or an open appointment',
+        );
+      }
       const now = this.clock.now();
       await this.resolve(actor, id, stage, {
         applicability: input.applicability,
@@ -330,6 +353,7 @@ export class ApplicationStagesService {
       // applicability.
       await this.writtenTests.sync(actor.tenantId, id);
       await this.learnerPermits.sync(actor.tenantId, id);
+      await this.practicalTests.sync(actor, application, meta);
       return application.applicationTypeVersionId;
     });
     return this.listing(actor.tenantId, id, versionId);
@@ -348,6 +372,7 @@ export class ApplicationStagesService {
       writtenTest: await this.writtenTests.state(tenantId, id),
       learnerPermit: await this.learnerPermits.summary(tenantId, id),
       practical: await this.practical.state(tenantId, id),
+      practicalTest: await this.practicalTests.state(tenantId, id),
     };
   }
 

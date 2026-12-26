@@ -53,6 +53,16 @@ import { TheoryProgressService } from './theory-training/theory-progress.service
 import { TheorySessionAccess } from './theory-training/theory-session-access.service.js';
 import { TheorySessionsController } from './theory-training/theory-sessions.controller.js';
 import { TheorySessionsService } from './theory-training/theory-sessions.service.js';
+import { PrismaPracticalTestRepository } from './practical-tests/infra/prisma-practical-test.repository.js';
+import { PRACTICAL_TEST_REPOSITORY } from './practical-tests/interfaces/practical-test.repository.js';
+import { PracticalTestProgressService } from './practical-tests/practical-test-progress.service.js';
+import { PracticalTestReadinessService } from './practical-tests/practical-test-readiness.service.js';
+import { PracticalTestWorkspaceService } from './practical-tests/practical-test-workspace.service.js';
+import {
+  ApplicationPracticalTestsController,
+  PracticalTestsController,
+} from './practical-tests/practical-tests.controller.js';
+import { PracticalTestsService } from './practical-tests/practical-tests.service.js';
 import { PrismaWrittenTestRepository } from './written-tests/infra/prisma-written-test.repository.js';
 import { WRITTEN_TEST_REPOSITORY } from './written-tests/interfaces/written-test.repository.js';
 import { WrittenTestProgressService } from './written-tests/written-test-progress.service.js';
@@ -104,8 +114,9 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * configuration through RegulatoryConfigReader only. Also the Student
  * Training ID (print data and scan lookup)
  * medical assessments (Chunk 10), written test training (Chunk 11), the
- * official written test (Chunk 12), learner permits (Chunk 13) and practical
- * training (Chunk 14, which uses the vehicle and instructor modules' rules). Customer finances here
+ * official written test (Chunk 12), learner permits (Chunk 13), practical
+ * training (Chunk 14, which uses the vehicle and instructor modules' rules)
+ * and the official practical test (Chunk 15). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -145,6 +156,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     PracticalSessionsController,
     PracticalExecutionController,
     ApplicationPracticalTrainingController,
+    ApplicationPracticalTestsController,
+    PracticalTestsController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -182,6 +195,14 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     PracticalExecutionService,
     PracticalDrivingService,
     PracticalApplicationsService,
+    PracticalTestProgressService,
+    PracticalTestReadinessService,
+    PracticalTestsService,
+    PracticalTestWorkspaceService,
+    {
+      provide: PRACTICAL_TEST_REPOSITORY,
+      useClass: PrismaPracticalTestRepository,
+    },
     {
       provide: TRAINING_SCHEDULE_REPOSITORY,
       useClass: PrismaTrainingScheduleRepository,

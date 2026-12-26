@@ -9,6 +9,8 @@ import {
   currentHolder,
   heldThroughout,
   holdingBranchId,
+  isOpen,
+  occupiedPeriod,
   type OpenBooking,
   overlaps,
   type Period,
@@ -146,6 +148,59 @@ export class VehicleCapabilityService {
       period,
       excludeSessionId,
     );
+  }
+
+  /**
+   * The gate for naming a school vehicle as an official practical test's
+   * vehicle (no reservation, no odometer): right class, not retired, and the
+   * branch has it at some time on the trial day (at home, not away all day,
+   * or on a loan / rental-in to the branch). Returns it for its registration.
+   */
+  async assertSelectableForTest(
+    tenantId: string,
+    vehicleId: string,
+    branchId: string,
+    vehicleClassId: string,
+    day: Period,
+  ): Promise<Vehicle> {
+    const vehicle = await this.vehicles.findById(tenantId, vehicleId);
+    if (!vehicle) {
+      throw new AppError('NOT_FOUND', 'VEHICLE_NOT_FOUND', 'Vehicle not found');
+    }
+    if (vehicle.vehicleClassId !== vehicleClassId) {
+      throw new AppError(
+        'CONFLICT',
+        'VEHICLE_CLASS_MISMATCH',
+        'This vehicle is not of the tested vehicle class',
+      );
+    }
+    if (vehicle.status === VehicleStatus.RETIRED) {
+      throw new AppError(
+        'CONFLICT',
+        'VEHICLE_NOT_USABLE',
+        'This vehicle is retired',
+        { status: vehicle.status },
+      );
+    }
+    const now = this.clock.now();
+    const open = (await this.availability.open(tenantId, vehicleId)).filter(
+      (b) => isOpen(b),
+    );
+    const lentToBranch = open.some(
+      (b) => b.branchId === branchId && overlaps(day, occupiedPeriod(b, now)),
+    );
+    const awayAllDay = open.some((b) => {
+      const p = occupiedPeriod(b, now);
+      return p.startsAt <= day.startsAt && p.endsAt >= day.endsAt;
+    });
+    if (!lentToBranch && !(vehicle.homeBranchId === branchId && !awayAllDay)) {
+      throw new AppError(
+        'CONFLICT',
+        'VEHICLE_NOT_IN_BRANCH',
+        'This branch does not have the vehicle on the trial day',
+      );
+    }
+    return vehicle;
   }
 
   /** The branch's vehicles of a class, each with why it can't be reserved. */

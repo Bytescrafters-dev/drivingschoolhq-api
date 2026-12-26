@@ -327,6 +327,27 @@ export class PracticalApplicationsService {
   }
 
   /**
+   * Classes passed their official practical test: their upcoming bookings end
+   * (sessions already started or past are left for attendance and feedback).
+   */
+  async onClassesCompleted(
+    actor: AuthenticatedTenantUser,
+    application: { id: string; branchId: string },
+    applicationVehicleClassIds: string[],
+    meta: RequestMeta,
+  ): Promise<void> {
+    if (applicationVehicleClassIds.length === 0) return;
+    await this.bookings.cancelOutstandingFor(
+      actor,
+      application,
+      applicationVehicleClassIds,
+      'The class passed its practical test',
+      meta,
+      { upcomingOnly: true },
+    );
+  }
+
+  /**
    * After classes changed: a class added back starts a new cycle when it
    * was trained before (an earlier result never counts for it), and every
    * class's progress is brought up to date.

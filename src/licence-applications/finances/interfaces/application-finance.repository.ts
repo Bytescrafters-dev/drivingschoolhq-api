@@ -44,6 +44,8 @@ export interface NewPriceRevision {
   writtenTestAttemptId?: string | null;
   /** Learner permit fees: the subsequent permit they are for. */
   learnerPermitId?: string | null;
+  /** Practical test re-examination fees: the failed practical test. */
+  practicalTestAttemptId?: string | null;
 }
 
 export interface NewLedgerEntry {
@@ -125,6 +127,8 @@ export interface FinancialHistoryData {
     writtenTestAttemptId: string | null;
     /** Learner permit fees: the permit. */
     learnerPermitId: string | null;
+    /** Practical test re-examination fees: the failed practical test. */
+    practicalTestAttemptId: string | null;
     agreedBy: PersonRef;
     agreedAt: Date;
   }[];
@@ -209,6 +213,11 @@ export interface ApplicationFinanceRepository {
     agreedAmount: Cents;
     previousAmount: Cents | null;
   } | null>;
+  /** The re-examination fee revision of a practical test attempt (lean). */
+  practicalFeeRevisionFor(
+    tenantId: string,
+    attemptId: string,
+  ): Promise<{ id: string } | null>;
   /** Throws REQUEST_ID_REUSED when the client request id is taken. */
   createLedgerEntry(input: NewLedgerEntry): Promise<string>;
   createClassAmendment(input: NewClassAmendment): Promise<string>;
