@@ -17,6 +17,10 @@ import {
 import { ISO_DATE_PATTERN } from '../../../common/time/calendar-date.js';
 import { Trim } from '../../../common/validation/validation-pipe.js';
 import {
+  TRAINING_CERTIFICATE_STATUSES,
+  type TrainingCertificateStatus,
+} from '../training-certificates/domain/certificate-status.js';
+import {
   TransmissionType,
   VehicleStatus,
 } from '../../../generated/prisma/enums.js';
@@ -205,6 +209,18 @@ export class ListVehiclesQuery {
   @IsOptional()
   @IsIn(['OWN', 'BORROWED', 'RENTED_IN'])
   holding?: 'OWN' | 'BORROWED' | 'RENTED_IN';
+
+  /** The DMT training vehicle certificate status today (derived). */
+  @IsOptional()
+  @IsIn(TRAINING_CERTIFICATE_STATUSES)
+  certificateStatus?: TrainingCertificateStatus;
+
+  /** YYYY-MM-DD: the effective certificate expires on or before this day. */
+  @IsOptional()
+  @Matches(ISO_DATE_PATTERN, {
+    message: 'certificateExpiresBy must be YYYY-MM-DD',
+  })
+  certificateExpiresBy?: string;
 
   @IsOptional()
   @Type(() => Number)

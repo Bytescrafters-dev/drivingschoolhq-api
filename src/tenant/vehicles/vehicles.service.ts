@@ -75,6 +75,16 @@ import {
   serviceStatus,
 } from './maintenance/service-plan.js';
 import { assertNotInFuture } from './odometer-rules.js';
+import {
+  type CertificateSummary,
+  certificateSummary,
+  type TrainingCertificateStatus,
+} from './training-certificates/domain/certificate-status.js';
+import {
+  TRAINING_CERTIFICATE_REPOSITORY,
+  type TrainingCertificate,
+  type TrainingCertificateRepository,
+} from './training-certificates/interfaces/training-certificate.repository.js';
 import { parseRegistrationNumber } from './registration-number.js';
 import { VehicleOdometerService } from './vehicle-odometer.service.js';
 import {
@@ -118,6 +128,18 @@ export interface VehicleView {
   readiness: VehicleReadiness;
   /** Against the service plan from maintenance records (null: no plan). */
   service: ServiceStatus | null;
+  /**
+   * The DMT training vehicle certificate as recorded (informational only;
+   * null for outside vehicles, which never hold one).
+   */
+  trainingCertificate: CertificateSummary<TrainingCertificate> | null;
+  /**
+   * May record, renew or correct training certificates: home staff with
+   * VEHICLES_OPERATE, a school vehicle, not retired, home branch ACTIVE.
+   */
+  canRecordTrainingCertificate: boolean;
+  /** May void one: as above, with VEHICLES_MANAGE. */
+  canVoidTrainingCertificate: boolean;
   /** The booking that has the vehicle away from home right now. */
   usage: BookingView | null;
   /** The earliest SCHEDULED loan/rental. */
@@ -181,6 +203,8 @@ export class VehiclesService {
     private readonly branchProfiles: BranchProfileRepository,
     @Inject(MAINTENANCE_REPOSITORY)
     private readonly maintenance: MaintenanceRepository,
+    @Inject(TRAINING_CERTIFICATE_REPOSITORY)
+    private readonly certificates: TrainingCertificateRepository,
     @Inject(TENANT_CONTEXT_REPOSITORY)
     private readonly tenants: TenantContextRepository,
     private readonly branchCapability: BranchCapabilityService,
@@ -203,6 +227,9 @@ export class VehiclesService {
     filter: VehicleListFilter & {
       vehicleClass?: string;
       holding?: VehicleHolding;
+      certificateStatus?: TrainingCertificateStatus;
+      /** YYYY-MM-DD: the effective certificate expires on or before it. */
+      certificateExpiresBy?: string;
     },
     page: { page: number; pageSize: number },
   ): Promise<{
@@ -210,7 +237,26 @@ export class VehiclesService {
     total: number;
     classes: VehicleClassFacet[];
   }> {
-    const { vehicleClass, vehicleClassId: _ignored, ...rest } = filter;
+    const {
+      vehicleClass,
+      vehicleClassId: _ignored,
+      ids: _ids,
+      withoutTrainingCertificate: _without,
+      certificateStatus,
+      certificateExpiresBy,
+      ...plain
+    } = filter;
+    // One business date for the filter and the statuses shown.
+    const now = this.clock.now();
+    const rest: Omit<VehicleListFilter, 'vehicleClassId'> = {
+      ...plain,
+      ...(await this.certificateFilter(
+        actor.tenantId,
+        businessToday(now),
+        certificateStatus,
+        certificateExpiresBy,
+      )),
+    };
     const vehicleClassId = vehicleClass
       ? (await this.catalog.resolveCodes([vehicleClass]))[0]!.id
       : undefined;
@@ -226,7 +272,7 @@ export class VehiclesService {
     ]);
     const countById = new Map(counts.map((c) => [c.vehicleClassId, c.count]));
     return {
-      items: await this.views(actor, items, branch.id),
+      items: await this.views(actor, items, branch.id, now),
       total,
       // Every class present in the branch's fleet (status/search applied,
       // class filter and paging ignored), in DMT order.
@@ -955,9 +1001,9 @@ export class VehiclesService {
     actor: AuthenticatedTenantUser,
     vehicles: Vehicle[],
     perspectiveBranchId?: string,
+    now: Date = this.clock.now(),
   ): Promise<VehicleView[]> {
     if (vehicles.length === 0) return [];
-    const now = this.clock.now();
     const [open, accessible] = await Promise.all([
       this.availability.openByVehicle(
         actor.tenantId,
@@ -977,15 +1023,22 @@ export class VehiclesService {
         }),
       ),
     ];
-    const [classes, states, plans] = await Promise.all([
+    const today = businessToday(now);
+    const [classes, states, plans, certificateFacts] = await Promise.all([
       this.catalog.list(),
       this.branchProfiles.states(actor.tenantId, branchIds),
       this.maintenance.servicePlans(
         actor.tenantId,
         vehicles.map((v) => v.id),
       ),
+      this.certificates.statusFacts(
+        actor.tenantId,
+        vehicles
+          .filter((v) => v.ownershipType === VehicleOwnershipType.TENANT_OWNED)
+          .map((v) => v.id),
+        today,
+      ),
     ]);
-    const today = businessToday(now);
     const canOperate = tenantRoleHasPermissions(actor.role, [
       TenantPermission.VEHICLES_OPERATE,
     ]);
@@ -1047,6 +1100,13 @@ export class VehiclesService {
           today,
         ),
         service,
+        trainingCertificate: external
+          ? null
+          : certificateSummary(
+              certificateFacts.get(vehicle.id)?.covering ?? [],
+              certificateFacts.get(vehicle.id)?.lastExpiry ?? null,
+              today,
+            ),
         usage:
           holder.kind === 'HOME'
             ? null
@@ -1059,8 +1119,39 @@ export class VehiclesService {
             ? canOperate && renter
             : canOperate && holdsOnLoan,
         canManage: atHome && canManage && homeActive,
+        canRecordTrainingCertificate:
+          atHome && !external && canOperate && homeActive && !retired,
+        canVoidTrainingCertificate:
+          atHome && !external && canManage && homeActive && !retired,
       };
     });
+  }
+
+  /**
+   * The list's training-certificate filter as vehicle filters, evaluated on
+   * today's business date (no stored status).
+   */
+  private async certificateFilter(
+    tenantId: string,
+    today: Date,
+    status: TrainingCertificateStatus | undefined,
+    expiresBy: string | undefined,
+  ): Promise<Pick<VehicleListFilter, 'ids' | 'withoutTrainingCertificate'>> {
+    if (!status && !expiresBy) return {};
+    if (expiresBy && (status === 'NOT_RECORDED' || status === 'EXPIRED')) {
+      // certificateExpiresBy compares the current certificate's expiry.
+      throw new AppError(
+        'BAD_REQUEST',
+        'CERTIFICATE_FILTER_CONFLICT',
+        'certificateExpiresBy applies to vehicles with a current certificate (VALID or EXPIRING_SOON)',
+      );
+    }
+    if (status === 'NOT_RECORDED') return { withoutTrainingCertificate: true };
+    const ids = await this.certificates.vehicleIdsMatching(tenantId, today, {
+      status,
+      expiresBy: parseDate(expiresBy, 'certificateExpiresBy') ?? undefined,
+    });
+    return { ids };
   }
 
   private audited(

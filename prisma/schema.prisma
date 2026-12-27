@@ -747,6 +747,8 @@ model TenantUser {
   createdVehicles              Vehicle[]                               @relation("VehicleCreatedBy")
   recordedOdometerReadings     VehicleOdometerReading[]                @relation("OdometerRecordedBy")
   recordedMaintenance          VehicleMaintenanceRecord[]              @relation("MaintenanceRecordedBy")
+  recordedTrainingCertificates VehicleTrainingCertificate[]            @relation("TrainingCertificateRecordedBy")
+  voidedTrainingCertificates   VehicleTrainingCertificate[]            @relation("TrainingCertificateVoidedBy")
   createdVehicleAccesses       BranchVehicleAccess[]                   @relation("VehicleAccessCreatedBy")
   handedOverVehicleAccesses    BranchVehicleAccess[]                   @relation("VehicleAccessHandedOverBy")
   returnedVehicleAccesses      BranchVehicleAccess[]                   @relation("VehicleAccessReturnedBy")
@@ -1178,10 +1180,11 @@ model Vehicle {
   createdByTenantUserId String     @db.Uuid
   createdBy             TenantUser @relation("VehicleCreatedBy", fields: [tenantId, createdByTenantUserId], references: [tenantId, id], onDelete: Restrict)
 
-  odometerReadings   VehicleOdometerReading[]
-  maintenanceRecords VehicleMaintenanceRecord[]
-  accesses           BranchVehicleAccess[]
-  rentalOuts         VehicleRentalOut[]
+  odometerReadings     VehicleOdometerReading[]
+  maintenanceRecords   VehicleMaintenanceRecord[]
+  trainingCertificates VehicleTrainingCertificate[]
+  accesses             BranchVehicleAccess[]
+  rentalOuts           VehicleRentalOut[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1265,6 +1268,56 @@ model VehicleMaintenanceRecord {
   @@index([tenantId, vehicleId, performedAt])
   @@index([tenantId, recordedByTenantUserId])
   @@map("vehicle_maintenance_records")
+}
+
+enum VehicleTrainingCertificateStatus {
+  RECORDED
+  /// Entered in error: kept for history, ignored for the vehicle's status.
+  VOIDED
+}
+
+/// The DMT training vehicle (fitness) certificate of a school vehicle, as
+/// recorded by the school: data entry only, never a gate on training, tests,
+/// loans or rentals. A renewal is a new row; history is never deleted (DB
+/// trigger) and corrections keep the audit trail. Status (valid, expiring,
+/// expired) is derived from the dates at read time. No scans are stored.
+model VehicleTrainingCertificate {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @db.Uuid
+  vehicleId         String    @db.Uuid
+  vehicle           Vehicle   @relation(fields: [tenantId, vehicleId], references: [tenantId, id], onDelete: Restrict)
+  certificateNumber String?
+  inspectionDate    DateTime? @db.Date
+  /// Never in the future when recorded; the validity starts on it.
+  issuedDate        DateTime  @db.Date
+  /// The last valid day.
+  expiryDate        DateTime  @db.Date
+  notes             String?
+
+  status               VehicleTrainingCertificateStatus @default(RECORDED)
+  voidReason           String?
+  voidedAt             DateTime?
+  voidedByTenantUserId String?                          @db.Uuid
+  voidedBy             TenantUser?                      @relation("TrainingCertificateVoidedBy", fields: [tenantId, voidedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+
+  /// +1 on every correction (expectedVersion token).
+  version         Int    @default(1)
+  /// The client's create request id: a retried create returns this record.
+  clientRequestId String @db.Uuid
+
+  recordedByTenantUserId String     @db.Uuid
+  recordedBy             TenantUser @relation("TrainingCertificateRecordedBy", fields: [tenantId, recordedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
+  recordedAt             DateTime   @default(now())
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, clientRequestId])
+  @@index([tenantId, vehicleId, issuedDate])
+  @@index([tenantId, expiryDate])
+  @@index([tenantId, recordedByTenantUserId])
+  @@index([tenantId, voidedByTenantUserId])
+  @@map("vehicle_training_certificates")
 }
 
 /// Branches a SELECTED-access tenant user may work in. Composite FKs make an

@@ -1043,3 +1043,137 @@ type BookRentalInBody = {
   (`VEHICLE_RESERVED_FOR_TRAINING`); handovers, returns and status changes are refused while a
   session is running with the vehicle (`VEHICLE_IN_TRAINING`).
 - The odometer history has the sources `TRAINING_SESSION_START` and `TRAINING_SESSION_END`.
+
+## 12. DMT training vehicle certificate
+
+### Concepts
+- **What:** the DMT training-vehicle (fitness) certificate of a school vehicle (TENANT_OWNED),
+  recorded from the paper certificate. Product label: **"DMT Training Vehicle Certificate"**.
+- **Records, not rules:** the status is informational only. A missing or expired certificate
+  never blocks or warns in training, practical tests, loans, rentals or vehicle registration, and
+  it is **not** part of `readiness`. The school stays responsible for lawful use.
+- **No soft copies:** no upload, file id, preview or attachment anywhere in these forms.
+- **History:** a renewal is a **new record**; older records stay. Mistakes are fixed with a
+  **correction** (reason, audited) or **void** (entered in error; kept, flagged, ignored for the
+  status). Nothing is deleted.
+- **Status today** (derived on every read, Asia/Colombo date; no stored status):
+  - `NOT_RECORDED`: nothing recorded (or everything voided). Show "Not recorded", **not** Expired.
+  - `VALID`: a record covers today and expires in more than 30 days.
+  - `EXPIRING_SOON`: a record covers today and expires within 30 days (0 on the expiry day; the
+    expiry day is still valid).
+  - `EXPIRED`: no record covers today, but earlier ones exist.
+- **Early renewal:** recorded while the old one is still valid. Both cover today and the **newer
+  issue date** is shown as current.
+- **Who:**
+  - read: `VEHICLES_VIEW` (anyone who can see the vehicle, including a borrowing branch);
+  - record / renew / correct: `VEHICLES_OPERATE`, home-branch staff only;
+  - void: `VEHICLES_MANAGE`, home-branch staff only.
+  - Retired vehicles and closed home branches are read-only. Outside (rented-in) vehicles have no
+    certificate section (`trainingVehicleCertificate: null`).
+  - **Show actions from the vehicle's flags** `canRecordTrainingCertificate` (record / renew /
+    correct) and `canVoidTrainingCertificate` (void). Don't use `canOperate` / `canManage`: a
+    borrowing branch has `canOperate` but can't write certificates.
+
+### Endpoints
+| Method | Path | Body / query | Permission |
+|---|---|---|---|
+| GET | `/tenant/vehicles/:id/training-certificates` | `?page=&pageSize=` | VEHICLES_VIEW |
+| POST | `/tenant/vehicles/:id/training-certificates` | `RecordCertificate` → 201 | VEHICLES_OPERATE |
+| POST | `/tenant/vehicles/:id/training-certificates/:certificateId/correct` | `CorrectCertificate` → 200 | VEHICLES_OPERATE |
+| POST | `/tenant/vehicles/:id/training-certificates/:certificateId/void` | `{ reason }` → 200 | VEHICLES_MANAGE |
+
+Vehicle list filters (`GET /tenant/vehicles`, branch-scoped as before):
+- `certificateStatus=NOT_RECORDED|VALID|EXPIRING_SOON|EXPIRED`;
+- `certificateExpiresBy=YYYY-MM-DD`: the current certificate expires on or before that day
+  (vehicles without a current certificate are not included; use `EXPIRED` / `NOT_RECORDED`).
+  Combining it with `EXPIRED` or `NOT_RECORDED` → `400 CERTIFICATE_FILTER_CONFLICT`.
+
+### Types
+```ts
+// On VehicleResponse (list rows and detail), and in every certificate response.
+type TrainingVehicleCertificateSummary = {
+  status: 'NOT_RECORDED' | 'VALID' | 'EXPIRING_SOON' | 'EXPIRED';
+  currentCertificate: { id; certificateNumber: string | null; issuedDate: string; expiryDate: string } | null;
+  daysUntilExpiry: number | null;   // 0 on the expiry day; null without a current certificate
+  lastExpiredOn: string | null;     // latest expiry before today (history), YYYY-MM-DD
+};
+// VehicleResponse.trainingVehicleCertificate: TrainingVehicleCertificateSummary | null (outside vehicles)
+// VehicleResponse.canRecordTrainingCertificate: boolean; VehicleResponse.canVoidTrainingCertificate: boolean
+
+type TrainingCertificate = {
+  id: string;
+  certificateNumber: string | null;
+  inspectionDate: string | null;    // YYYY-MM-DD
+  issuedDate: string;
+  expiryDate: string;               // last valid day
+  notes: string | null;
+  recordStatus: 'RECORDED' | 'VOIDED';
+  voidReason: string | null; voidedAt: string | null; voidedBy: { id; fullName } | null;
+  version: number;                  // send as expectedVersion to correct
+  recordedBy: { id; fullName }; recordedAt: string; updatedAt: string;
+};
+
+// GET → { trainingVehicleCertificate: Summary | null, items: TrainingCertificate[], total, page, pageSize }
+//        items newest issue first, voided included.
+// POST → 201 { certificate, trainingVehicleCertificate, replayed }   (replayed: a retry)
+// correct / void → 200 { certificate, trainingVehicleCertificate }
+
+type RecordCertificate = {
+  requestId: string;                // new uuid per form submission; reuse it on retry
+  certificateNumber?: string | null; // ≤ 50, optional (blank = none)
+  inspectionDate?: string | null;   // ≤ issuedDate
+  issuedDate: string;               // not in the future
+  expiryDate: string;               // ≥ issuedDate; may be in the past (history)
+  notes?: string | null;            // ≤ 1000
+};
+type CorrectCertificate = {
+  expectedVersion: number;
+  reason: string;                   // 1–500
+  certificateNumber?: string | null; // omit = keep, null/blank = clear
+  inspectionDate?: string | null;   // omit = keep, null = clear
+  issuedDate?: string;              // omit = keep; null is a 400 (required)
+  expiryDate?: string;              // omit = keep; null is a 400 (required)
+  notes?: string | null;            // omit = keep, null/blank = clear
+};
+```
+A correction that changes nothing returns 200 with the same version and writes no audit entry.
+Unknown fields (status, file ids, actor, timestamps) are rejected with 400.
+
+### Errors
+| Status / code | When | UI |
+|---|---|---|
+| `400 TRAINING_CERTIFICATE_ISSUED_IN_FUTURE` | issue date after today | field error |
+| `400 TRAINING_CERTIFICATE_EXPIRY_BEFORE_ISSUE` | expiry before issue | field error |
+| `400 TRAINING_CERTIFICATE_INSPECTION_AFTER_ISSUE` | inspection after issue | field error |
+| `400 INVALID_DATE` | impossible date | field error |
+| `403 VEHICLE_HOME_BRANCH_ONLY` | borrowing branch tries to write | hide actions |
+| `404 VEHICLE_NOT_FOUND` / `TRAINING_CERTIFICATE_NOT_FOUND` | not reachable / not this vehicle's | not-found |
+| `409 VEHICLE_RETIRED` | retired vehicle | read-only |
+| `409 BRANCH_CLOSED` | the home branch is closed | read-only |
+| `400 CERTIFICATE_FILTER_CONFLICT` | `certificateExpiresBy` with EXPIRED / NOT_RECORDED | fix filter |
+| `409 VEHICLE_NOT_TENANT_OWNED` | outside vehicle | no section |
+| `409 TRAINING_CERTIFICATE_STALE_VERSION` | changed meanwhile (`details.version`) | reload, retry |
+| `409 TRAINING_CERTIFICATE_VOIDED` | correcting/voiding a voided record | reload |
+| `409 REQUEST_ID_REUSED` | same requestId, different data | new requestId |
+
+### Screens
+- **Vehicle page:** a "DMT Training Vehicle Certificate" card next to the compliance card:
+  - status badge (Not recorded / Valid / Expiring in N days / Expiry day / Expired on …);
+  - current number, issue and expiry dates; the last expiry when expired;
+  - "Record certificate" (first) or "Record renewal" (later): the same form;
+  - history table (paged, newest first) with Correct (reason) and Void (managers; reason
+    + confirm) actions; voided rows struck through with the reason.
+- **Vehicles list:** a small certificate badge per row and a "Certificate" filter
+  (Not recorded / Valid / Expiring soon / Expired).
+- Keep the revenue licence and insurance sections exactly as they are. No upload area.
+- After record / correct / void, invalidate the vehicle detail, the certificate history and the
+  vehicle list.
+
+### Acceptance checks
+1. A vehicle with no records shows "Not recorded" (never "Expired").
+2. Recording a past certificate shows Expired with its last expiry.
+3. An early renewal becomes current; the older record stays in the history.
+4. The expiry day shows "Expiring soon · 0 days"; the next day shows Expired.
+5. Voiding the current record falls back to the previous one (or Not recorded).
+6. Borrowing branches see the card read-only; retired vehicles are read-only.
+7. Training, test, loan and rental screens show no certificate warning.

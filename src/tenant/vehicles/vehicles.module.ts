@@ -18,6 +18,8 @@ import { PrismaVehicleRentalOutRepository } from './rentals-out/infra/prisma-veh
 import { VEHICLE_RENTAL_OUT_REPOSITORY } from './rentals-out/interfaces/vehicle-rental-out.repository.js';
 import { VehicleRentalsOutController } from './rentals-out/vehicle-rentals-out.controller.js';
 import { VehicleRentalsOutService } from './rentals-out/vehicle-rentals-out.service.js';
+import { VehicleTrainingCertificatesController } from './training-certificates/vehicle-training-certificates.controller.js';
+import { VehicleTrainingCertificatesService } from './training-certificates/vehicle-training-certificates.service.js';
 import { VehiclesCoreModule } from './vehicles-core.module.js';
 import { VehiclesController } from './vehicles.controller.js';
 import { VehiclesService } from './vehicles.service.js';
@@ -34,6 +36,7 @@ import { VehiclesService } from './vehicles.service.js';
   controllers: [
     VehiclesController,
     VehicleMaintenanceController,
+    VehicleTrainingCertificatesController,
     VehicleLoansController,
     VehicleRentalsOutController,
     VehicleRentalsInController,
@@ -41,6 +44,7 @@ import { VehiclesService } from './vehicles.service.js';
   providers: [
     VehiclesService,
     VehicleMaintenanceService,
+    VehicleTrainingCertificatesService,
     VehicleLoansService,
     VehicleRentalsOutService,
     VehicleRentalsInService,

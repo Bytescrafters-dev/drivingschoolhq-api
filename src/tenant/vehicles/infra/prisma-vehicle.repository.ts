@@ -6,6 +6,7 @@ import {
   VehicleBookingStatus,
   VehicleOwnershipType,
   VehicleStatus,
+  VehicleTrainingCertificateStatus,
 } from '../../../generated/prisma/enums.js';
 import { violatedUniqueIndex } from '../../../prisma/prisma-errors.js';
 import { TransactionManager } from '../../../prisma/transaction-manager.js';
@@ -98,6 +99,15 @@ function branchWhere(
 function filterWhere(filter: VehicleListFilter): Prisma.VehicleWhereInput[] {
   const where: Prisma.VehicleWhereInput[] = [];
   if (filter.status) where.push({ status: filter.status });
+  if (filter.ids) where.push({ id: { in: filter.ids } });
+  if (filter.withoutTrainingCertificate) {
+    where.push({
+      ownershipType: VehicleOwnershipType.TENANT_OWNED,
+      trainingCertificates: {
+        none: { status: VehicleTrainingCertificateStatus.RECORDED },
+      },
+    });
+  }
   if (filter.vehicleClassId) {
     where.push({ vehicleClassId: filter.vehicleClassId });
   }

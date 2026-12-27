@@ -9,6 +9,8 @@ import { PrismaVehicleRepository } from './infra/prisma-vehicle.repository.js';
 import { PrismaMaintenanceRepository } from './maintenance/infra/prisma-maintenance.repository.js';
 import { MAINTENANCE_REPOSITORY } from './maintenance/interfaces/maintenance.repository.js';
 import { VEHICLE_REPOSITORY } from './interfaces/vehicle.repository.js';
+import { PrismaTrainingCertificateRepository } from './training-certificates/infra/prisma-training-certificate.repository.js';
+import { TRAINING_CERTIFICATE_REPOSITORY } from './training-certificates/interfaces/training-certificate.repository.js';
 import { VehicleCapabilityService } from './vehicle-capability.service.js';
 import { VehicleOdometerService } from './vehicle-odometer.service.js';
 
@@ -30,6 +32,10 @@ import { VehicleOdometerService } from './vehicle-odometer.service.js';
     { provide: VEHICLE_REPOSITORY, useClass: PrismaVehicleRepository },
     { provide: MAINTENANCE_REPOSITORY, useClass: PrismaMaintenanceRepository },
     {
+      provide: TRAINING_CERTIFICATE_REPOSITORY,
+      useClass: PrismaTrainingCertificateRepository,
+    },
+    {
       provide: VEHICLE_BOOKING_REPOSITORY,
       useClass: PrismaVehicleBookingRepository,
     },
@@ -40,6 +46,7 @@ import { VehicleOdometerService } from './vehicle-odometer.service.js';
     VehicleOdometerService,
     VEHICLE_REPOSITORY,
     MAINTENANCE_REPOSITORY,
+    TRAINING_CERTIFICATE_REPOSITORY,
     BranchProfileCoreModule,
   ],
 })

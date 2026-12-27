@@ -66,6 +66,10 @@ export interface VehicleListFilter {
   vehicleClassId?: string;
   /** Case-insensitive match on registration number, make or model. */
   search?: string;
+  /** Only these vehicles (a training-certificate filter resolved them). */
+  ids?: string[];
+  /** School vehicles with no (non-voided) training certificate. */
+  withoutTrainingCertificate?: boolean;
 }
 
 export interface OdometerReading {

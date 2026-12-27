@@ -11,6 +11,10 @@ import {
   toVehicleBookingResponse,
   type VehicleBookingResponse,
 } from '../availability/interfaces/vehicle-booking.response.js';
+import {
+  toTrainingCertificateSummaryResponse,
+  type TrainingCertificateSummaryResponse,
+} from '../training-certificates/interfaces/training-certificate.response.js';
 import type { VehicleReadiness } from '../vehicle-readiness.js';
 import type { VehicleView } from '../vehicles.service.js';
 import type { OdometerReading } from './vehicle.repository.js';
@@ -38,6 +42,15 @@ export interface VehicleResponse {
   readiness: VehicleReadiness;
   /** Against the latest service plan; null when no record sets one. */
   service: VehicleServiceResponse | null;
+  /**
+   * DMT training vehicle certificate as recorded (informational; never
+   * blocks anything). Null for outside vehicles.
+   */
+  trainingVehicleCertificate: TrainingCertificateSummaryResponse | null;
+  /** Record / renew / correct certificates (home staff, not retired). */
+  canRecordTrainingCertificate: boolean;
+  /** Void a certificate entered in error (home managers, not retired). */
+  canVoidTrainingCertificate: boolean;
   /** The loan/rental that has the vehicle away from home now (null: at home). */
   usage: VehicleBookingResponse | null;
   /** The earliest scheduled loan/rental. */
@@ -115,6 +128,9 @@ export function toVehicleResponse(view: VehicleView): VehicleResponse {
           kmUntilService: view.service.kmUntilService,
         }
       : null,
+    trainingVehicleCertificate: view.trainingCertificate
+      ? toTrainingCertificateSummaryResponse(view.trainingCertificate)
+      : null,
     usage: view.usage ? toVehicleBookingResponse(view.usage) : null,
     nextBooking: view.nextBooking
       ? toVehicleBookingResponse(view.nextBooking)
@@ -122,6 +138,8 @@ export function toVehicleResponse(view: VehicleView): VehicleResponse {
     viewerAccess: view.viewerAccess,
     canOperate: view.canOperate,
     canManage: view.canManage,
+    canRecordTrainingCertificate: view.canRecordTrainingCertificate,
+    canVoidTrainingCertificate: view.canVoidTrainingCertificate,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
   };
