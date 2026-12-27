@@ -93,6 +93,7 @@ export interface LockedApplication {
   revision: number;
   financialSequence: number;
   dmtApplicationDate: Date | null;
+  dmtBarcode: string | null;
 }
 
 /** A requested class row (lean). */
@@ -111,6 +112,7 @@ export interface LicenceApplicationDetails {
   revision: number;
   financialSequence: number;
   dmtApplicationDate: Date | null;
+  dmtBarcode: string | null;
   activatedAt: Date | null;
   heldAt: Date | null;
   holdReason: string | null;
@@ -180,6 +182,7 @@ export interface LicenceApplicationSummary {
   };
   vehicleClassCodes: string[];
   dmtApplicationDate: Date | null;
+  dmtBarcode: string | null;
   createdAt: Date;
 }
 
@@ -302,10 +305,22 @@ export interface LicenceApplicationRepository {
     snapshot: ApplicantSnapshotData,
     capturedAt: Date,
   ): Promise<void>;
-  setDmtApplicationDate(
+  /** The application (in the tenant) holding the barcode, other than `exceptId`. */
+  findByDmtBarcode(
+    tenantId: string,
+    barcode: string,
+    exceptId: string,
+  ): Promise<{
+    id: string;
+    applicationNumber: string;
+    branchId: string;
+  } | null>;
+  /** Throws DMT_BARCODE_ALREADY_USED when another application holds it. */
+  setDmtLodgement(
     tenantId: string,
     id: string,
     date: Date | null,
+    barcode: string | null,
   ): Promise<void>;
   /** DRAFT → ACTIVE; locks the applicant snapshot. */
   activate(tenantId: string, id: string, at: Date): Promise<void>;

@@ -23,7 +23,12 @@ import {
   OPEN_STATUSES,
   type ScanLookup,
 } from '../interfaces/licence-application.repository.js';
+import {
+  DMT_BARCODE_PATTERN,
+  dmtBarcodeAlreadyUsed,
+} from '../application-rules.js';
 
+const DMT_BARCODE_INDEX = 'licence_applications_tenant_dmt_barcode_key';
 const ONE_OPEN_INDEX = 'licence_applications_one_open_per_customer_key';
 const CREATION_REQUEST_INDEX =
   'licence_applications_tenantId_creationRequestId_key';
@@ -69,6 +74,7 @@ const DETAILS_SELECT = {
   revision: true,
   financialSequence: true,
   dmtApplicationDate: true,
+  dmtBarcode: true,
   activatedAt: true,
   heldAt: true,
   holdReason: true,
@@ -112,6 +118,7 @@ const SUMMARY_SELECT = {
   applicationNumber: true,
   status: true,
   dmtApplicationDate: true,
+  dmtBarcode: true,
   createdAt: true,
   branch: { select: { id: true, name: true } },
   customer: { select: { id: true, customerNumber: true } },
@@ -152,6 +159,7 @@ function toSummary(row: SummaryRow): LicenceApplicationSummary {
     applicant: row.applicantSnapshot!,
     vehicleClassCodes: row.vehicleClasses.map((c) => c.vehicleClass.code),
     dmtApplicationDate: row.dmtApplicationDate,
+    dmtBarcode: row.dmtBarcode,
     createdAt: row.createdAt,
   };
 }
@@ -172,7 +180,10 @@ function sortOrder(
   }
 }
 
-/** Number, applicant name, NIC/passport (as stored) or customer number. */
+/**
+ * Number, applicant name, NIC/passport (as stored), customer number or the
+ * exact DMT barcode.
+ */
 function searchWhere(
   search: string | undefined,
 ): Prisma.LicenceApplicationWhereInput[] {
@@ -196,6 +207,8 @@ function searchWhere(
   const or: Prisma.LicenceApplicationWhereInput[] = [
     { applicantSnapshot: { is: { OR: snapshot } } },
   ];
+  const barcode = text.replace(/\s+/g, '');
+  if (DMT_BARCODE_PATTERN.test(barcode)) or.push({ dmtBarcode: barcode });
   if (customerNumber) {
     // "LA000012" (hyphen omitted) finds LA-000012 too.
     const number = customerNumber.replace(/^LA(?=\d)/, 'LA-');
@@ -326,7 +339,7 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     const rows = await this.tx.client.$queryRaw<LockedApplication[]>`
       SELECT id, "tenantId", "branchId", "customerId",
              "applicationTypeVersionId", status::text AS status, revision,
-             "financialSequence", "dmtApplicationDate"
+             "financialSequence", "dmtApplicationDate", "dmtBarcode"
       FROM licence_applications
       WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
       FOR UPDATE`;
@@ -476,16 +489,31 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     });
   }
 
-  async setDmtApplicationDate(
+  findByDmtBarcode(tenantId: string, barcode: string, exceptId: string) {
+    return this.tx.client.licenceApplication.findFirst({
+      where: { tenantId, dmtBarcode: barcode, id: { not: exceptId } },
+      select: { id: true, applicationNumber: true, branchId: true },
+    });
+  }
+
+  async setDmtLodgement(
     tenantId: string,
     id: string,
     date: Date | null,
+    barcode: string | null,
   ): Promise<void> {
-    await this.tx.client.licenceApplication.update({
-      where: { tenantId_id: { tenantId, id } },
-      data: { dmtApplicationDate: date },
-      select: { id: true },
-    });
+    try {
+      await this.tx.client.licenceApplication.update({
+        where: { tenantId_id: { tenantId, id } },
+        data: { dmtApplicationDate: date, dmtBarcode: barcode },
+        select: { id: true },
+      });
+    } catch (error) {
+      // Backstop for a concurrent save of the same barcode elsewhere.
+      if (violatedUniqueIndex(error, [DMT_BARCODE_INDEX]) === DMT_BARCODE_INDEX)
+        throw dmtBarcodeAlreadyUsed(null);
+      throw error;
+    }
   }
 
   async activate(tenantId: string, id: string, at: Date): Promise<void> {

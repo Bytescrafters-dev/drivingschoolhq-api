@@ -327,7 +327,7 @@ in the recorded existing licence. Show it as a yellow notice.
 | Parameter | Values | Default |
 |---|---|---|
 | `status` | one status, `OPEN` (DRAFT + ACTIVE + ON_HOLD), `CLOSED` (COMPLETED + REJECTED + CANCELLED + ABANDONED) or `ALL` | `ALL` |
-| `search` | ≥ 2 characters; application number (`LA000012` works too), customer number, applicant name, NIC or passport prefix | |
+| `search` | ≥ 2 characters; application number (`LA000012` works too), customer number, applicant name, NIC or passport prefix, or the exact DMT barcode (6–20 digits) | |
 | `sort` | `createdAt` (newest first), `applicationNumber`, `name` | `createdAt` |
 | `pageSize` | ≤ 100 | 20 |
 
@@ -342,6 +342,7 @@ in the recorded existing licence. Show it as a yellow notice.
       "applicant": { "lastName": "Perera", "otherNames": "Nimal Kumara", "nameWithInitials": "N. K. Perera", "nicNumber": "912345678V", "passportNumber": null, "passportCountry": null },
       "vehicleClassCodes": ["A", "B"],
       "dmtApplicationDate": null,
+      "dmtBarcode": null,
       "createdAt": "…"
     }
   ],
@@ -384,16 +385,40 @@ Names and identity come from the **snapshot**, not the live customer.
 - when no snapshot field changed (e.g. only the blood group was edited), it still clears
   `customerChangedSince`, with no revision bump or audit entry.
 
-### 5.6 DMT application date
+### 5.6 DMT lodgement (date + barcode)
 
-`PUT /tenant/licence-applications/:id/dmt-application-date` with `{ "date": "2026-01-05" }` or
-`{ "date": null }` to clear:
-- **When:** DRAFT, ACTIVE or ON_HOLD.
-- **What it is:** the date the application was actually lodged with the DMT. Never in the future
-  (`400 DMT_APPLICATION_DATE_IN_FUTURE`); it may be before the school registration. An impossible
-  date (e.g. `2026-02-30`) returns `400 INVALID_DATE`.
-- **Label it** "Date lodged with DMT (if known)". It feeds the DMT-date guidelines in 9D, e.g. the
-  24-month holding rule.
+`PUT /tenant/licence-applications/:id/dmt-application-date` (`APPLICATIONS_MANAGE`) with
+`{ "date": "2026-01-05", "barcode": "16616916" }`:
+- **`date`** (required key): the date the application was actually lodged with the DMT, or
+  `null` to clear it. Never in the future (`400 DMT_APPLICATION_DATE_IN_FUTURE`); it may be before
+  the school registration. An impossible date (e.g. `2026-02-30`) returns `400 INVALID_DATE`.
+  It feeds the DMT-date guidelines in 9D, e.g. the 24-month holding rule.
+- **`barcode`** (optional): the barcode the DMT issues at lodgement. Leave it out to keep the
+  stored one (the old `{ date }` body still works); `null` or a blank string clears it.
+  - **Format:** digits only, 6–20 long; spaces are ignored (`" 1661 6916 "` → `"16616916"`),
+    leading zeros kept. Otherwise `400 INVALID_DMT_BARCODE`.
+  - **Needs a date:** a barcode without a date, or clearing the date while a barcode is stored,
+    returns `400 DMT_BARCODE_REQUIRES_DATE`.
+  - **Unique in the school** (closed applications included): `409 DMT_BARCODE_ALREADY_USED`.
+    `details.applicationNumber` names the other application only when the user can see it
+    (otherwise there are no details). Another school may hold the same barcode.
+- **When:** DRAFT, ACTIVE or ON_HOLD. Completed, rejected, cancelled and abandoned applications
+  are read-only (`409 INVALID_APPLICATION_TRANSITION`); there is no correction path.
+- **Response:** the application, with `dmtApplicationDate` and `dmtBarcode` (also in the list
+  rows). Only a date change bumps `revision` (the date feeds the guidelines; the barcode is just
+  a reference). Saving unchanged values changes nothing.
+- **Audit:** one entry per changed field, each `{ from, to }`: `LICENCE_APPLICATION_DMT_DATE_SET`
+  and `LICENCE_APPLICATION_DMT_BARCODE_SET`.
+
+**UI (Overview tab, DMT block):**
+- Two inputs: "Date lodged with DMT (if known)" and "DMT barcode". One Save sends both.
+- The barcode input is disabled until a date is entered; clearing the date asks to clear the
+  barcode first. A hardware scanner typing digits + Enter should work in the barcode field.
+- Read-only (values shown, no Save) when the application is not open or the user lacks
+  `APPLICATIONS_MANAGE`.
+- Show `INVALID_DMT_BARCODE`, `DMT_BARCODE_REQUIRES_DATE` and `DMT_BARCODE_ALREADY_USED` (with
+  the application number when given) inline under the field.
+- The applications list search accepts a scanned barcode.
 
 ### 5.7 Cancel / abandon
 
@@ -422,6 +447,7 @@ Application = {
   revision: number;                 // increases when reviewed facts change (used in 9D)
   financialSequence: number;        // stale-check token for class amendments and closing (9C)
   dmtApplicationDate: 'YYYY-MM-DD' | null;
+  dmtBarcode: string | null;        // digits as issued by the DMT at lodgement
   activatedAt: string | null;
   heldAt: string | null; holdReason: string | null;   // set while ON_HOLD (9D)
   finalizedAt: string | null; finalizedBy: { id; fullName } | null; finalizationReason: string | null;

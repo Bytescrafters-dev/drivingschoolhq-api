@@ -319,6 +319,88 @@ describe('Licence application persistence (real database)', () => {
     ).rejects.toThrow();
   });
 
+  it('keeps a DMT barcode on one application per school, also under concurrent saves', async () => {
+    const { actor, branch } = await school();
+    const ids: string[] = [];
+    for (const nicNumber of ['912345678V', '199012345678']) {
+      const { customer } = await customers.create(
+        actor,
+        branch,
+        { ...PERSON, nicNumber },
+        META,
+      );
+      ids.push(
+        (
+          await applications.create(
+            actor,
+            branch,
+            await input(customer.id),
+            META,
+          )
+        ).application.id,
+      );
+    }
+    const results = await Promise.allSettled(
+      ids.map((id) =>
+        applications.setDmtLodgement(
+          actor,
+          id,
+          { date: '2026-12-01', barcode: '16616916' },
+          META,
+        ),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const rejected = results.find((r) => r.status === 'rejected');
+    expect((rejected as PromiseRejectedResult).reason).toMatchObject({
+      code: 'DMT_BARCODE_ALREADY_USED',
+    });
+    expect(
+      await prisma.licenceApplication.count({
+        where: { dmtBarcode: '16616916' },
+      }),
+    ).toBe(1);
+
+    // The database rules on their own.
+    const [first, second] = ids as [string, string];
+    const holder = (
+      await prisma.licenceApplication.findFirstOrThrow({
+        where: { dmtBarcode: '16616916' },
+      })
+    ).id;
+    const free = holder === first ? second : first;
+    await expect(
+      prisma.licenceApplication.update({
+        where: { id: free },
+        data: {
+          dmtApplicationDate: new Date('2026-12-01'),
+          dmtBarcode: '16616916',
+        },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      prisma.licenceApplication.update({
+        where: { id: free },
+        data: {
+          dmtApplicationDate: new Date('2026-12-01'),
+          dmtBarcode: '1661A916',
+        },
+      }),
+    ).rejects.toThrow(/dmt_barcode_chk/);
+    await expect(
+      prisma.licenceApplication.update({
+        where: { id: free },
+        data: { dmtApplicationDate: null, dmtBarcode: '22222222' },
+      }),
+    ).rejects.toThrow(/dmt_barcode_date_chk/);
+    await expect(
+      prisma.licenceApplication.update({
+        where: { id: holder },
+        data: { dmtApplicationDate: null },
+      }),
+    ).rejects.toThrow(/dmt_barcode_date_chk/);
+  });
+
   it('rolls the application back when the audit write fails', async () => {
     const { actor, branch } = await school();
     const { customer } = await customers.create(actor, branch, PERSON, META);

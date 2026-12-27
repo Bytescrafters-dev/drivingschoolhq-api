@@ -121,11 +121,21 @@ export class UpdateLicenceApplicationDto {
   existingLicence?: ExistingLicenceDto | null;
 }
 
+/** The DMT lodgement block: the lodged date and the barcode the DMT issued. */
 export class SetDmtApplicationDateDto {
-  /** null clears the date. */
+  /** null clears the date (refused while a barcode is recorded). */
   @ValidateIf((_, value) => value !== null)
   @Matches(ISO_DATE_PATTERN, { message: `date ${DATE_MESSAGE}` })
   date!: string | null;
+
+  /**
+   * Digits as printed (spaces ignored; e.g. "16616916"). Omitted keeps the
+   * recorded barcode; null clears it. Needs a date.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  barcode?: string | null;
 }
 
 /**

@@ -66,8 +66,11 @@ import {
   changedSnapshotFields,
 } from './applicant-snapshot.js';
 import {
+  assertDmtLodgement,
+  dmtBarcodeAlreadyUsed,
   type ExistingLicenceInput,
   normalizeClassCodes,
+  normalizeDmtBarcode,
   parseExistingLicence,
 } from './application-rules.js';
 import {
@@ -479,24 +482,26 @@ export class LicenceApplicationsService {
   }
 
   /**
-   * The actual date the application was lodged with the DMT (null clears
-   * it). Never in the future; it may precede school registration.
+   * The DMT lodgement: the actual date the application was lodged (null
+   * clears it; never in the future, may precede school registration) and
+   * the barcode the DMT issued (undefined keeps it, null or blank clears it). Open
+   * applications only; a barcode needs a date and is unique in the tenant.
    */
-  async setDmtApplicationDate(
+  async setDmtLodgement(
     actor: AuthenticatedTenantUser,
     id: string,
-    value: string | null,
+    input: { date: string | null; barcode?: string | null },
     meta: RequestMeta,
   ): Promise<ApplicationResult> {
     let date: Date | null = null;
-    if (value !== null) {
+    if (input.date !== null) {
       try {
-        date = parseIsoDate(value);
+        date = parseIsoDate(input.date);
       } catch {
         throw new AppError(
           'BAD_REQUEST',
           'INVALID_DATE',
-          `Invalid calendar date: ${value}`,
+          `Invalid calendar date: ${input.date}`,
         );
       }
     }
@@ -507,20 +512,64 @@ export class LicenceApplicationsService {
         'The DMT application date cannot be in the future',
       );
     }
+    // A blank barcode (an emptied input) clears it, like null.
+    const requested =
+      input.barcode === undefined
+        ? undefined
+        : input.barcode === null || input.barcode.trim() === ''
+          ? null
+          : normalizeDmtBarcode(input.barcode);
     await this.tx.run(async () => {
       const application = await this.access.lockWritable(actor, id);
       assertStatus(application, OPEN_STATUSES);
-      const previous = application.dmtApplicationDate;
-      if ((previous?.getTime() ?? null) === (date?.getTime() ?? null)) return;
-      await this.applications.setDmtApplicationDate(actor.tenantId, id, date);
-      await this.applications.bumpRevision(actor.tenantId, id);
-      await this.access.record(actor, application.branchId, id, meta, {
-        action: TenantAuditAction.LICENCE_APPLICATION_DMT_DATE_SET,
-        metadata: {
-          from: previous ? toIsoDate(previous) : null,
-          to: date ? toIsoDate(date) : null,
-        },
-      });
+      const previousDate = application.dmtApplicationDate;
+      const previousBarcode = application.dmtBarcode;
+      const barcode = requested === undefined ? previousBarcode : requested;
+      assertDmtLodgement(date, barcode);
+      const dateChanged =
+        (previousDate?.getTime() ?? null) !== (date?.getTime() ?? null);
+      const barcodeChanged = barcode !== previousBarcode;
+      if (!dateChanged && !barcodeChanged) return;
+      if (barcode !== null && barcodeChanged) {
+        const holder = await this.applications.findByDmtBarcode(
+          actor.tenantId,
+          barcode,
+          id,
+        );
+        if (holder) {
+          const visible = await this.branches.findAccessible(
+            viewerOf(actor),
+            holder.branchId,
+          );
+          throw dmtBarcodeAlreadyUsed(
+            visible ? holder.applicationNumber : null,
+          );
+        }
+      }
+      await this.applications.setDmtLodgement(
+        actor.tenantId,
+        id,
+        date,
+        barcode,
+      );
+      // Only the date feeds reviewed facts (DMT-date guidelines); the
+      // barcode is an external reference.
+      if (dateChanged) {
+        await this.applications.bumpRevision(actor.tenantId, id);
+        await this.access.record(actor, application.branchId, id, meta, {
+          action: TenantAuditAction.LICENCE_APPLICATION_DMT_DATE_SET,
+          metadata: {
+            from: previousDate ? toIsoDate(previousDate) : null,
+            to: date ? toIsoDate(date) : null,
+          },
+        });
+      }
+      if (barcodeChanged) {
+        await this.access.record(actor, application.branchId, id, meta, {
+          action: TenantAuditAction.LICENCE_APPLICATION_DMT_BARCODE_SET,
+          metadata: { from: previousBarcode, to: barcode },
+        });
+      }
     });
     return this.get(actor, id);
   }

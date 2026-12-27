@@ -141,6 +141,7 @@ export class LicenceApplicationsController {
     );
   }
 
+  /** The DMT lodgement block: `{ date, barcode? }`. */
   @Put(':id/dmt-application-date')
   @RequireTenantPermissions(MANAGE)
   async setDmtDate(
@@ -150,7 +151,12 @@ export class LicenceApplicationsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return toApplicationResultResponse(
-      await this.applications.setDmtApplicationDate(actor, id, body.date, meta),
+      await this.applications.setDmtLodgement(
+        actor,
+        id,
+        { date: body.date, barcode: body.barcode },
+        meta,
+      ),
     );
   }
 

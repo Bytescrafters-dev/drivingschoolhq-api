@@ -1776,6 +1776,10 @@ model LicenceApplication {
 
   /// The actual date the application was lodged with the DMT, when known.
   dmtApplicationDate DateTime? @db.Date
+  /// The barcode the DMT issues when the application is lodged (digits,
+  /// stored as text). Unique per tenant (partial unique index in the
+  /// migration); needs dmtApplicationDate (CHECK).
+  dmtBarcode         String?
   activatedAt        DateTime?
 
   finalizedAt             DateTime?

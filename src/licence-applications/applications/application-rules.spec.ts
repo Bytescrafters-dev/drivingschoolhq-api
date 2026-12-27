@@ -1,7 +1,9 @@
 import { parseIsoDate } from '../../common/time/calendar-date.js';
 import { expectAppError } from '../../../test/support/fakes.js';
 import {
+  assertDmtLodgement,
   normalizeClassCodes,
+  normalizeDmtBarcode,
   parseExistingLicence,
   resolveRequestedClasses,
 } from './application-rules.js';
@@ -137,5 +139,32 @@ describe('parseExistingLicence', () => {
       'INVALID_EXISTING_LICENCE',
     );
     expect(() => parseExistingLicence(input, TODAY, DOB)).toThrow(message);
+  });
+});
+
+describe('normalizeDmtBarcode', () => {
+  it('keeps digits as text and ignores spaces', () => {
+    expect(normalizeDmtBarcode('16616916')).toBe('16616916');
+    expect(normalizeDmtBarcode(' 1661 6916 ')).toBe('16616916');
+    expect(normalizeDmtBarcode('00616916')).toBe('00616916');
+  });
+
+  it.each(['', '12345', '1'.repeat(21), '1661A916', '1661-6916'])(
+    'rejects %j',
+    async (raw) => {
+      await rejects(() => normalizeDmtBarcode(raw), 'INVALID_DMT_BARCODE');
+    },
+  );
+});
+
+describe('assertDmtLodgement', () => {
+  it('needs a lodged date for a barcode', async () => {
+    expect(() => assertDmtLodgement(TODAY, '16616916')).not.toThrow();
+    expect(() => assertDmtLodgement(null, null)).not.toThrow();
+    expect(() => assertDmtLodgement(TODAY, null)).not.toThrow();
+    await rejects(
+      () => assertDmtLodgement(null, '16616916'),
+      'DMT_BARCODE_REQUIRES_DATE',
+    );
   });
 });

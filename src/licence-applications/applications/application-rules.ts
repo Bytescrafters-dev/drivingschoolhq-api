@@ -145,3 +145,56 @@ function optionalDate(value: string | null | undefined): Date | null {
 function invalidLicence(message: string): AppError {
   return new AppError('BAD_REQUEST', 'INVALID_EXISTING_LICENCE', message);
 }
+
+/** The DMT lodgement barcode format (digits; sample 16616916). */
+export const DMT_BARCODE_PATTERN = /^\d{6,20}$/;
+
+/**
+ * Normalises a DMT barcode as typed or scanned: trims and drops inner
+ * spaces, then requires 6–20 digits (kept as text so leading zeros survive).
+ */
+export function normalizeDmtBarcode(raw: string): string {
+  const value = raw.replace(/\s+/g, '');
+  if (!DMT_BARCODE_PATTERN.test(value)) {
+    throw new AppError(
+      'BAD_REQUEST',
+      'INVALID_DMT_BARCODE',
+      'The DMT barcode must be 6–20 digits',
+    );
+  }
+  return value;
+}
+
+/**
+ * The lodgement after a change: a barcode is only issued at lodgement, so it
+ * needs a lodged date (setting one without, or clearing the date under one).
+ */
+export function assertDmtLodgement(
+  date: Date | null,
+  barcode: string | null,
+): void {
+  if (barcode !== null && date === null) {
+    throw new AppError(
+      'BAD_REQUEST',
+      'DMT_BARCODE_REQUIRES_DATE',
+      'Record the date lodged with the DMT before (or with) its barcode',
+    );
+  }
+}
+
+/**
+ * Another application in the school already holds the barcode. Its number is
+ * only given when the actor can see that application.
+ */
+export function dmtBarcodeAlreadyUsed(
+  applicationNumber: string | null,
+): AppError {
+  return new AppError(
+    'CONFLICT',
+    'DMT_BARCODE_ALREADY_USED',
+    applicationNumber
+      ? `This DMT barcode is already recorded on application ${applicationNumber}`
+      : 'This DMT barcode is already recorded on another application',
+    applicationNumber ? { applicationNumber } : undefined,
+  );
+}

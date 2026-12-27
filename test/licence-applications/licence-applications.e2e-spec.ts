@@ -1030,6 +1030,182 @@ describe('Licence applications (e2e)', () => {
     ).toBe('DRAFT');
   });
 
+  it('records the DMT lodgement barcode: needs a date, unique in the school, open applications only', async () => {
+    const s = await onboard('DS113');
+    const kandy = await addBranch(s.owner, 'Kandy');
+    const kandyDesk = await staff('DS113', s, 'FRONT_DESK', kandy);
+    const appOf = async (token: string, branchId: string, nic: string) => {
+      const customerId = await customer(token, branchId, {
+        ...NIMAL,
+        nicNumber: nic,
+      });
+      return (
+        await create(token, branchId, await firstLight(customerId)).expect(201)
+      ).body.application as { id: string; applicationNumber: string };
+    };
+    const main = await appOf(s.owner, s.mainBranchId, '912345678V');
+    const second = await appOf(s.owner, s.mainBranchId, '199012345678');
+    const kandyApp = await appOf(kandyDesk, kandy, '198812345679');
+    const lodge = (token: string, id: string, body: object) =>
+      http()
+        .put(`/tenant/licence-applications/${id}/dmt-application-date`)
+        .set(bearer(token))
+        .send(body);
+    const code =
+      (status: number, expected: string) => (res: request.Response) => {
+        expect(res.status).toBe(status);
+        expect(res.body.code).toBe(expected);
+      };
+
+    // A barcode needs a lodged date; malformed ones are refused.
+    await lodge(s.owner, main.id, { date: null, barcode: '16616916' }).expect(
+      code(400, 'DMT_BARCODE_REQUIRES_DATE'),
+    );
+    await lodge(s.owner, main.id, {
+      date: '2026-12-01',
+      barcode: '1661A916',
+    }).expect(code(400, 'INVALID_DMT_BARCODE'));
+
+    // Set both in one save (spaces ignored); one audit entry per field.
+    const set = await lodge(s.owner, main.id, {
+      date: '2026-12-01',
+      barcode: ' 1661 6916 ',
+    }).expect(200);
+    expect(set.body.application).toMatchObject({
+      dmtApplicationDate: '2026-12-01',
+      dmtBarcode: '16616916',
+    });
+    const audit = await prisma.tenantAuditLog.findFirstOrThrow({
+      where: { action: 'LICENCE_APPLICATION_DMT_BARCODE_SET' },
+    });
+    expect(audit.metadata).toEqual({ from: null, to: '16616916' });
+    expect(
+      (
+        await prisma.tenantAuditLog.findFirstOrThrow({
+          where: { action: 'LICENCE_APPLICATION_DMT_DATE_SET' },
+        })
+      ).metadata,
+    ).toEqual({ from: null, to: '2026-12-01' });
+
+    // Omitting the barcode keeps it (the old body still works); the date
+    // can't be cleared under it.
+    const dateOnly = await lodge(s.owner, main.id, {
+      date: '2026-12-02',
+    }).expect(200);
+    expect(dateOnly.body.application).toMatchObject({
+      dmtApplicationDate: '2026-12-02',
+      dmtBarcode: '16616916',
+    });
+    expect(
+      await prisma.tenantAuditLog.count({
+        where: { action: 'LICENCE_APPLICATION_DMT_DATE_SET' },
+      }),
+    ).toBe(2);
+    await lodge(s.owner, main.id, { date: null }).expect(
+      code(400, 'DMT_BARCODE_REQUIRES_DATE'),
+    );
+    // Saving the same values again changes nothing.
+    const revision = dateOnly.body.application.revision as number;
+    await lodge(s.owner, main.id, { date: '2026-12-02', barcode: '16616916' })
+      .expect(200)
+      .expect(({ body }) => expect(body.application.revision).toBe(revision));
+
+    // Unique in the school: the holder's number only when it is visible.
+    await lodge(s.owner, second.id, { date: '2026-12-01', barcode: '16616916' })
+      .expect(code(409, 'DMT_BARCODE_ALREADY_USED'))
+      .expect(({ body }) =>
+        expect(body.details).toEqual({
+          applicationNumber: main.applicationNumber,
+        }),
+      );
+    await lodge(kandyDesk, kandyApp.id, {
+      date: '2026-12-01',
+      barcode: '16616916',
+    })
+      .expect(code(409, 'DMT_BARCODE_ALREADY_USED'))
+      .expect(({ body }) => {
+        expect(body.details).toBeUndefined();
+        expect(body.message).not.toContain(main.applicationNumber);
+      });
+    // Another school may hold the same barcode.
+    const other = await onboard('DS114');
+    const otherApp = await appOf(other.owner, other.mainBranchId, '912345678V');
+    await lodge(other.owner, otherApp.id, {
+      date: '2026-12-01',
+      barcode: '16616916',
+    }).expect(200);
+
+    // Found by an exact barcode search (only in the school).
+    const found = await http()
+      .get('/tenant/licence-applications')
+      .set(bearer(s.owner))
+      .set('X-Branch-Id', s.mainBranchId)
+      .query({ search: '16616916' })
+      .expect(200);
+    expect(found.body).toMatchObject({
+      total: 1,
+      items: [{ id: main.id, dmtBarcode: '16616916' }],
+    });
+
+    // A branch-limited user's search stays in their branch.
+    await http()
+      .get('/tenant/licence-applications')
+      .set(bearer(kandyDesk))
+      .set('X-Branch-Id', kandy)
+      .query({ search: '16616916' })
+      .expect(200)
+      .expect(({ body }) => expect(body.total).toBe(0));
+
+    // Changing only the barcode (on an ACTIVE application) keeps the
+    // revision: only the date feeds reviewed facts. Changing it frees the
+    // old barcode.
+    await prisma.licenceApplication.update({
+      where: { id: main.id },
+      data: { status: 'ACTIVE', activatedAt: new Date() },
+    });
+    await lodge(s.owner, main.id, {
+      date: '2026-12-02',
+      barcode: '16616917',
+    })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.application).toMatchObject({
+          status: 'ACTIVE',
+          dmtBarcode: '16616917',
+        });
+        expect(body.application.revision).toBe(revision);
+      });
+    await lodge(s.owner, second.id, {
+      date: '2026-12-01',
+      barcode: '16616916',
+    }).expect(200);
+    // A blank barcode (an emptied input) clears it, like null.
+    await lodge(s.owner, main.id, { date: '2026-12-02', barcode: '  ' })
+      .expect(200)
+      .expect(({ body }) => expect(body.application.dmtBarcode).toBeNull());
+
+    // Closed applications are read-only; the barcode stays unique.
+    await http()
+      .post(`/tenant/licence-applications/${second.id}/cancel`)
+      .set(bearer(s.owner))
+      .send({ reason: 'Duplicate' })
+      .expect(200);
+    await lodge(s.owner, second.id, {
+      date: '2026-12-01',
+      barcode: null,
+    }).expect(code(409, 'INVALID_APPLICATION_TRANSITION'));
+    await lodge(s.owner, main.id, {
+      date: '2026-12-02',
+      barcode: '16616916',
+    }).expect(code(409, 'DMT_BARCODE_ALREADY_USED'));
+
+    // Another school's staff can't reach it.
+    await lodge(other.owner, main.id, {
+      date: '2026-12-02',
+      barcode: '22222222',
+    }).expect(404);
+  });
+
   it('keeps a suspended school read-only', async () => {
     const s = await onboard('DS108');
     const customerId = await customer(s.owner, s.mainBranchId);
