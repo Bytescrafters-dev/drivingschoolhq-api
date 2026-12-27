@@ -496,3 +496,15 @@ Chunk 12 (`plans/tenant-written-tests.md`) and learner permits Chunk 13
 (`plans/tenant-learner-permits.md`). Training and practical tests come later.
 
 Activation, hold and resume are in the 9D doc.
+
+## Chunk 16 update: completion and strict closing
+
+- **Completion:** `POST …/:id/complete` (`APPLICATIONS_COMPLETE`, including front desk) closes
+  an ACTIVE application once:
+  - the DMT endorsement is recorded;
+  - every required practical test is passed;
+  - no appointment is open;
+  - nothing is owed either way.
+  See `plans/tenant-licence-issuance.md`.
+- **Cancel/abandon:** refused once the endorsement is recorded (`LICENCE_ISSUANCE_RECORDED`). They
+  now settle strictly (inline waiver only; credit refunded first). See `…-finances.md` §7.

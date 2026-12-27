@@ -539,7 +539,7 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
       status: LicenceApplicationStatus;
       at: Date;
       byTenantUserId: string;
-      reason: string;
+      reason: string | null;
     },
   ): Promise<void> {
     await this.tx.client.licenceApplication.update({

@@ -51,6 +51,11 @@ import {
   PracticalTestProgressService,
   type PracticalTestState,
 } from '../practical-tests/practical-test-progress.service.js';
+import {
+  type IssuanceRow,
+  LICENCE_ISSUANCE_REPOSITORY,
+  type LicenceIssuanceRepository,
+} from '../licence-issuance/interfaces/licence-issuance.repository.js';
 import { plannedStages, theoryFollowing } from './stage-rules.js';
 
 /** An application's stages, with derived summaries for implemented stages. */
@@ -62,6 +67,8 @@ export interface StageListing {
   learnerPermit: LearnerPermitSummary | null;
   practical: PracticalState | null;
   practicalTest: PracticalTestState | null;
+  /** The recorded DMT endorsement (null: none). */
+  licenceIssuance: IssuanceRow | null;
 }
 
 export interface StageDeterminationInput {
@@ -96,6 +103,8 @@ export class ApplicationStagesService {
     private readonly learnerPermits: LearnerPermitProgressService,
     private readonly practical: PracticalProgressService,
     private readonly practicalTests: PracticalTestProgressService,
+    @Inject(LICENCE_ISSUANCE_REPOSITORY)
+    private readonly issuances: LicenceIssuanceRepository,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -373,6 +382,7 @@ export class ApplicationStagesService {
       learnerPermit: await this.learnerPermits.summary(tenantId, id),
       practical: await this.practical.state(tenantId, id),
       practicalTest: await this.practicalTests.state(tenantId, id),
+      licenceIssuance: await this.issuances.findRecorded(tenantId, id),
     };
   }
 

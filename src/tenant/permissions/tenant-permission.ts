@@ -27,6 +27,12 @@ export const TenantPermission = {
   APPLICATIONS_MANAGE: 'APPLICATIONS_MANAGE',
   /** Close applications: cancel, abandon (and later reject/finalize). */
   APPLICATIONS_ADMIN: 'APPLICATIONS_ADMIN',
+  /**
+   * Mark licence issued & complete an application (after the endorsement,
+   * required tests and a settled balance; a waiver also needs
+   * APPLICATION_BALANCE_WAIVE).
+   */
+  APPLICATIONS_COMPLETE: 'APPLICATIONS_COMPLETE',
   /** Print an application's Student Training ID (card data with its QR). */
   STUDENT_ID_PRINT: 'STUDENT_ID_PRINT',
   /** Identify an application by its Student Training ID QR or number. */
@@ -85,6 +91,10 @@ export const TenantPermission = {
   LEARNER_PERMIT_MANAGE: 'LEARNER_PERMIT_MANAGE',
   /** Correct, void, record official cancellation/revocation (reason required). */
   LEARNER_PERMIT_CORRECT: 'LEARNER_PERMIT_CORRECT',
+  /** Record the DMT-endorsed learner permit (temporary licence) and its copy. */
+  LICENCE_ISSUANCE_RECORD: 'LICENCE_ISSUANCE_RECORD',
+  /** Correct or void recorded issuance evidence (reason required). */
+  LICENCE_ISSUANCE_CORRECT: 'LICENCE_ISSUANCE_CORRECT',
   /** See an application's package price, payments and financial history. */
   APPLICATION_FINANCE_VIEW: 'APPLICATION_FINANCE_VIEW',
   /** Record payments received (including the advance at creation). */

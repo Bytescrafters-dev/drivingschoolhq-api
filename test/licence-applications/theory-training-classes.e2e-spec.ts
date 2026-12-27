@@ -887,8 +887,8 @@ describe('Theory training classes (e2e)', () => {
       .set(bearer(s.owner))
       .send({
         reason: 'Customer withdrew',
-        financialDisposition: 'KEEP_RECEIVABLE',
-        financialReason: 'Will pay later',
+        financialDisposition: 'WAIVE_OUTSTANDING',
+        financialReason: 'Written off',
         expectedFinancialSequence: financialSequence,
       })
       .expect(200);

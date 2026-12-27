@@ -769,7 +769,7 @@ describe('Written tests (e2e)', () => {
       progressStatus: 'COMPLETED',
     });
 
-    // Closed with an open appointment: shown, results refused, cancellation allowed.
+    // Closing cancels a SCHEDULED appointment automatically (audited).
     const closing = await open(s, await customer(s, '199112347303'), {
       free: true,
     });
@@ -783,16 +783,23 @@ describe('Written tests (e2e)', () => {
       .expect(200);
     expect(
       (await overview(desk, closing)).summary.closedWithOpenAppointment,
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      (
+        await prisma.writtenTestAttempt.findUniqueOrThrow({
+          where: { id: open1.id },
+        })
+      ).status,
+    ).toBe('CANCELLED');
+    expect(
+      await prisma.tenantAuditLog.count({
+        where: { action: 'WRITTEN_TEST_AUTO_CANCELLED' },
+      }),
+    ).toBe(1);
     await command(desk, open1.id, 'record-result', {
       result: 'PASSED',
       actualExamDate: today,
-    })
-      .expect(409)
-      .expect(({ body }) => expect(body.code).toBe('APPLICATION_NOT_OPEN'));
-    await command(desk, open1.id, 'cancel', {
-      reason: 'Cancelled at the DMT',
-    }).expect(200);
+    }).expect(409);
   });
 
   it('lists open applications in exclusive workspace queues', async () => {

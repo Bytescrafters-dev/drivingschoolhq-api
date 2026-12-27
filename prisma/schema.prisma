@@ -800,6 +800,10 @@ model TenantUser {
   practicalTestsCancelled      PracticalTestAttempt[]                  @relation("PracticalTestCancelledBy")
   practicalTestsCorrected      PracticalTestAttempt[]                  @relation("PracticalTestCorrectedBy")
   practicalTestEvents          PracticalTestAttemptEvent[]             @relation("PracticalTestEventActor")
+  licenceIssuancesConfirmed    LicenceIssuance[]                       @relation("LicenceIssuanceConfirmedBy")
+  licenceIssuancesVoided       LicenceIssuance[]                       @relation("LicenceIssuanceVoidedBy")
+  licenceIssuancesCorrected    LicenceIssuance[]                       @relation("LicenceIssuanceCorrectedBy")
+  licenceIssuanceEvents        LicenceIssuanceEvent[]                  @relation("LicenceIssuanceEventActor")
   learnerPermitsRecorded       LearnerPermit[]                         @relation("LearnerPermitRecordedBy")
   learnerPermitStatuses        LearnerPermit[]                         @relation("LearnerPermitStatusBy")
   learnerEntitlementsRecorded  LearnerPermitEntitlement[]              @relation("LearnerEntitlementRecordedBy")
@@ -1703,6 +1707,8 @@ model StoredFile {
   medicalCertificates       MedicalAssessment[]        @relation("MedicalCertificateFile")
   learnerPermitCopies       LearnerPermit[]            @relation("LearnerPermitFile")
   learnerPermitEvents       LearnerPermitEvent[]       @relation("LearnerPermitEventFile")
+  licenceIssuanceCopies     LicenceIssuance[]          @relation("LicenceIssuanceFile")
+  licenceIssuanceEvents     LicenceIssuanceEvent[]     @relation("LicenceIssuanceEventFile")
 
   @@unique([tenantId, id])
   @@index([status, createdAt])
@@ -1806,6 +1812,9 @@ model LicenceApplication {
   writtenTestAcks         WrittenTestReadinessAcknowledgement[]
   practicalTestAttempts   PracticalTestAttempt[]
   practicalTestEvents     PracticalTestAttemptEvent[]
+  licenceIssuances        LicenceIssuance[]
+  licenceIssuanceClasses  LicenceIssuanceClass[]
+  licenceIssuanceEvents   LicenceIssuanceEvent[]
   learnerPermits          LearnerPermit[]
   learnerEntitlements     LearnerPermitEntitlement[]
   learnerPermitEvents     LearnerPermitEvent[]
@@ -1930,9 +1939,10 @@ model ApplicationVehicleClass {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  practicalParticipants PracticalTrainingParticipant[]
-  practicalReopenings   PracticalTrainingReopening[]
-  practicalTestAttempts PracticalTestAttempt[]
+  practicalParticipants  PracticalTrainingParticipant[]
+  practicalReopenings    PracticalTrainingReopening[]
+  practicalTestAttempts  PracticalTestAttempt[]
+  licenceIssuanceClasses LicenceIssuanceClass[]
 
   @@unique([applicationId, vehicleClassId])
   @@unique([tenantId, applicationId, id])
@@ -2145,6 +2155,9 @@ model ApplicationFinancialClosure {
   waiverEntryId     String?                          @db.Uuid
   waiverEntry       ApplicationLedgerEntry?          @relation(fields: [tenantId, applicationId, waiverEntryId], references: [tenantId, applicationId, id], onDelete: Restrict)
   reason            String?
+  /// The issuance evidence a successful completion closed on.
+  licenceIssuanceId String?                          @db.Uuid
+  licenceIssuance   LicenceIssuance?                 @relation(fields: [tenantId, applicationId, licenceIssuanceId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "application_financial_closures_issuance_fkey")
 
   closedByTenantUserId String     @db.Uuid
   closedBy             TenantUser @relation("FinancialClosureClosedBy", fields: [tenantId, closedByTenantUserId], references: [tenantId, id], onDelete: Restrict)
@@ -2153,6 +2166,7 @@ model ApplicationFinancialClosure {
   @@unique([tenantId, applicationId])
   @@unique([tenantId, applicationId, waiverEntryId])
   @@unique([applicationId, sequence])
+  @@index([tenantId, applicationId, licenceIssuanceId], map: "application_financial_closures_issuance_idx")
   @@index([tenantId, closedAt])
   @@index([tenantId, closedByTenantUserId])
   @@map("application_financial_closures")
@@ -2215,6 +2229,7 @@ model ApplicationStage {
   theoryReopenings      TheoryTrainingReopening[]
   writtenTestAttempts   WrittenTestAttempt[]
   practicalTestAttempts PracticalTestAttempt[]
+  licenceIssuances      LicenceIssuance[]
   learnerPermits        LearnerPermit[]
 
   createdAt DateTime @default(now())
@@ -3073,6 +3088,7 @@ model LearnerPermitEntitlement {
   updatedAt DateTime @updatedAt
 
   practicalActivities PracticalTrainingActivity[]
+  issuedAs            LicenceIssuanceClass[]
 
   @@unique([tenantId, applicationId, id])
   @@unique([tenantId, applicationId, applicationVehicleClassId, id], map: "learner_entitlements_class_id_key")
@@ -3607,6 +3623,7 @@ model PracticalTestAttempt {
 
   events       PracticalTestAttemptEvent[]
   feeRevisions ApplicationPackagePriceRevision[]
+  issuedAs     LicenceIssuanceClass[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3648,4 +3665,139 @@ model PracticalTestAttemptEvent {
   @@index([tenantId, applicationId, attemptId, createdAt], map: "practical_test_events_attempt_idx")
   @@index([tenantId, actorTenantUserId], map: "practical_test_events_actor_idx")
   @@map("practical_test_attempt_events")
+}
+
+// =============================================================================
+// DRIVING-SCHOOL DOMAIN — licence issuance (Chunk 16)
+// =============================================================================
+
+/// V1: the DMT-endorsed learner permit the applicant uses as the temporary
+/// licence (the permanent card is posted by the DMT and not tracked).
+enum LicenceIssuanceType {
+  TEMPORARY_ENDORSED_LEARNER_PERMIT
+}
+
+/// VOIDED: entered in error (open applications only); history is kept.
+enum LicenceIssuanceStatus {
+  RECORDED
+  VOIDED
+}
+
+enum LicenceIssuanceEventKind {
+  RECORDED
+  DOCUMENT_ATTACHED
+  CORRECTED
+  VOIDED
+}
+
+/// The school's record of the DMT's endorsement: evidence of an official
+/// event, never a credential. At most one RECORDED per application.
+model LicenceIssuance {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  applicationId      String             @db.Uuid
+  application        LicenceApplication @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  applicationStageId String             @db.Uuid
+  applicationStage   ApplicationStage   @relation(fields: [tenantId, applicationId, applicationStageId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "licence_issuances_stage_fkey")
+
+  issuanceType      LicenceIssuanceType @default(TEMPORARY_ENDORSED_LEARNER_PERMIT)
+  /// The official date completing the current coverage (calendar date).
+  issuedDate        DateTime            @db.Date
+  /// Only when officially stated; never assumed.
+  expiryDate        DateTime?           @db.Date
+  /// Any reference printed on the endorsement (optional).
+  officialReference String?
+  notes             String?
+
+  /// Optional scan of the endorsed permit.
+  fileId String?     @db.Uuid
+  file   StoredFile? @relation("LicenceIssuanceFile", fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict, map: "licence_issuances_file_fkey")
+
+  status               LicenceIssuanceStatus @default(RECORDED)
+  voidedAt             DateTime?
+  voidedByTenantUserId String?               @db.Uuid
+  voidedBy             TenantUser?           @relation("LicenceIssuanceVoidedBy", fields: [tenantId, voidedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "licence_issuances_voided_by_fkey")
+  voidReason           String?
+
+  version         Int     @default(1)
+  clientRequestId String? @db.Uuid
+
+  /// When staff recorded the evidence (not the official date).
+  confirmedAt             DateTime   @default(now())
+  confirmedByTenantUserId String     @db.Uuid
+  confirmedBy             TenantUser @relation("LicenceIssuanceConfirmedBy", fields: [tenantId, confirmedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "licence_issuances_confirmed_by_fkey")
+
+  lastCorrectedAt             DateTime?
+  lastCorrectedByTenantUserId String?     @db.Uuid
+  lastCorrectedBy             TenantUser? @relation("LicenceIssuanceCorrectedBy", fields: [tenantId, lastCorrectedByTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "licence_issuances_corrected_by_fkey")
+
+  classes  LicenceIssuanceClass[]
+  events   LicenceIssuanceEvent[]
+  closures ApplicationFinancialClosure[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, applicationId, id])
+  @@unique([tenantId, clientRequestId], map: "licence_issuances_request_key")
+  @@index([tenantId, applicationId, applicationStageId], map: "licence_issuances_stage_idx")
+  @@index([tenantId, issuedDate], map: "licence_issuances_issued_idx")
+  @@index([tenantId, fileId], map: "licence_issuances_file_idx")
+  @@index([tenantId, confirmedByTenantUserId], map: "licence_issuances_confirmed_by_idx")
+  @@index([tenantId, voidedByTenantUserId], map: "licence_issuances_voided_by_idx")
+  @@index([tenantId, lastCorrectedByTenantUserId], map: "licence_issuances_corrected_by_idx")
+  @@map("licence_issuances")
+}
+
+/// One issued class: an immutable snapshot with its source evidence.
+model LicenceIssuanceClass {
+  id                         String                    @id @default(uuid()) @db.Uuid
+  tenantId                   String                    @db.Uuid
+  applicationId              String                    @db.Uuid
+  application                LicenceApplication        @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  issuanceId                 String                    @db.Uuid
+  issuance                   LicenceIssuance           @relation(fields: [tenantId, applicationId, issuanceId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "licence_issuance_classes_issuance_fkey")
+  applicationVehicleClassId  String                    @db.Uuid
+  applicationVehicleClass    ApplicationVehicleClass   @relation(fields: [tenantId, applicationId, applicationVehicleClassId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "licence_issuance_classes_class_fkey")
+  /// The class code when issued (survives catalogue changes).
+  vehicleClassCode           String
+  /// The effective practical test pass (null: no test applied).
+  practicalTestAttemptId     String?                   @db.Uuid
+  practicalTestAttempt       PracticalTestAttempt?     @relation(fields: [tenantId, applicationId, practicalTestAttemptId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "licence_issuance_classes_attempt_fkey")
+  /// The learner permit entitlement that was endorsed (same class).
+  learnerPermitEntitlementId String?                   @db.Uuid
+  learnerPermitEntitlement   LearnerPermitEntitlement? @relation(fields: [tenantId, applicationId, applicationVehicleClassId, learnerPermitEntitlementId], references: [tenantId, applicationId, applicationVehicleClassId, id], onDelete: Restrict, map: "licence_issuance_classes_entitlement_fkey")
+  /// This class's own endorsement date, when it differs / is known.
+  endorsedDate               DateTime?                 @db.Date
+
+  @@unique([issuanceId, applicationVehicleClassId], map: "licence_issuance_classes_class_key")
+  @@index([tenantId, applicationId, applicationVehicleClassId], map: "licence_issuance_classes_application_class_idx")
+  @@index([tenantId, applicationId, issuanceId], map: "licence_issuance_classes_issuance_idx")
+  @@index([tenantId, applicationId, practicalTestAttemptId], map: "licence_issuance_classes_attempt_idx")
+  @@index([tenantId, applicationId, applicationVehicleClassId, learnerPermitEntitlementId], map: "licence_issuance_classes_entitlement_idx")
+  @@map("licence_issuance_classes")
+}
+
+/// Append-only history (changed fields only).
+model LicenceIssuanceEvent {
+  id                String                   @id @default(uuid()) @db.Uuid
+  tenantId          String                   @db.Uuid
+  applicationId     String                   @db.Uuid
+  application       LicenceApplication       @relation(fields: [tenantId, applicationId], references: [tenantId, id], onDelete: Restrict)
+  issuanceId        String                   @db.Uuid
+  issuance          LicenceIssuance          @relation(fields: [tenantId, applicationId, issuanceId], references: [tenantId, applicationId, id], onDelete: Restrict, map: "licence_issuance_events_issuance_fkey")
+  kind              LicenceIssuanceEventKind
+  previous          Json?
+  next              Json?
+  notes             String?
+  fileId            String?                  @db.Uuid
+  file              StoredFile?              @relation("LicenceIssuanceEventFile", fields: [tenantId, fileId], references: [tenantId, id], onDelete: Restrict, map: "licence_issuance_events_file_fkey")
+  actorTenantUserId String                   @db.Uuid
+  actor             TenantUser               @relation("LicenceIssuanceEventActor", fields: [tenantId, actorTenantUserId], references: [tenantId, id], onDelete: Restrict, map: "licence_issuance_events_actor_fkey")
+  createdAt         DateTime                 @default(now())
+
+  @@index([tenantId, applicationId, issuanceId, createdAt], map: "licence_issuance_events_issuance_idx")
+  @@index([tenantId, fileId], map: "licence_issuance_events_file_idx")
+  @@index([tenantId, actorTenantUserId], map: "licence_issuance_events_actor_idx")
+  @@map("licence_issuance_events")
 }

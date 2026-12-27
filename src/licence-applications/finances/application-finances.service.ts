@@ -34,6 +34,7 @@ import {
   assertReversible,
   type FinancialPosition,
   type FinancialSummary,
+  settlementBlockers,
   replay,
   summarize,
 } from './domain/financial-ledger.js';
@@ -272,10 +273,13 @@ export class ApplicationFinancesService {
   }
 
   /**
-   * The money position when an application closes. A balance either way
-   * needs a fresh view (expectedFinancialSequence), an explicit disposition
-   * and a reason; waiving also needs APPLICATION_BALANCE_WAIVE. Closing never
-   * records a fictional payment.
+   * The money position when an application closes (every terminal path).
+   * Strict settlement (Chunk 16): nothing may stay owed either way. An
+   * outstanding balance can only be waived inline (WAIVE_OUTSTANDING with a
+   * reason, APPLICATION_BALANCE_WAIVE and the reviewed financial sequence);
+   * credit must first be refunded. Older closures that kept a receivable or a
+   * pending refund stay as they were. Closing never records a fictional
+   * payment.
    */
   async recordClosure(
     actor: AuthenticatedTenantUser,
@@ -283,6 +287,7 @@ export class ApplicationFinancesService {
     terminalStatus: LicenceApplicationStatus,
     input: ClosureInput,
     meta: RequestMeta,
+    options: { licenceIssuanceId?: string | null; requirePrice?: boolean } = {},
   ): Promise<void> {
     if (
       input.expectedFinancialSequence !== undefined &&
@@ -292,43 +297,60 @@ export class ApplicationFinancesService {
     }
     const position = await this.position(actor.tenantId, application.id);
     const before = summarize(position);
+    // Only a draft may close without a price (activated cases need one).
+    const blockers = settlementBlockers(before, {
+      requirePrice:
+        (options.requirePrice ?? false) || application.status !== 'DRAFT',
+    });
+    if (
+      blockers.includes('APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT')
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        'APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT',
+        'Record the agreed package price before closing the application',
+      );
+    }
+    if (before.credit > 0) {
+      throw new AppError(
+        'CONFLICT',
+        'APPLICATION_REFUNDABLE_CREDIT_UNRESOLVED',
+        `The customer has LKR ${formatLkr(before.credit)} credit: record the refund first`,
+        { credit: formatLkr(before.credit) },
+      );
+    }
     const owing = before.outstanding > 0;
-    const inCredit = before.credit > 0;
     let disposition: FinancialClosureDisposition =
       FinancialClosureDisposition.NONE;
     let reason: string | null = null;
-    if (owing || inCredit) {
-      if (input.expectedFinancialSequence === undefined) {
-        throw closureStale(application.financialSequence);
-      }
-      const allowed: FinancialClosureDisposition[] = owing
-        ? [
-            FinancialClosureDisposition.KEEP_RECEIVABLE,
-            FinancialClosureDisposition.WAIVE_OUTSTANDING,
-          ]
-        : [FinancialClosureDisposition.CREDIT_REFUND_PENDING];
+    if (owing) {
       if (
-        !input.financialDisposition ||
-        !allowed.includes(input.financialDisposition)
+        input.financialDisposition !==
+        FinancialClosureDisposition.WAIVE_OUTSTANDING
       ) {
         throw new AppError(
-          'BAD_REQUEST',
-          'APPLICATION_FINANCIAL_DISPOSITION_REQUIRED',
-          owing
-            ? `LKR ${formatLkr(before.outstanding)} is outstanding: keep it as a receivable or waive it`
-            : `The customer has LKR ${formatLkr(before.credit)} credit: record it as a pending refund`,
-          { allowed },
+          'CONFLICT',
+          'APPLICATION_OUTSTANDING_BALANCE',
+          `LKR ${formatLkr(before.outstanding)} is outstanding: collect it or waive it`,
+          {
+            outstanding: formatLkr(before.outstanding),
+            allowed: [FinancialClosureDisposition.WAIVE_OUTSTANDING],
+          },
         );
+      }
+      // A waiver is bound to the balance the user reviewed.
+      if (input.expectedFinancialSequence === undefined) {
+        throw closureStale(application.financialSequence);
       }
       reason = text(input.financialReason);
       if (!reason) {
         throw new AppError(
           'BAD_REQUEST',
           'APPLICATION_FINANCIAL_CLOSURE_REASON_REQUIRED',
-          'Give a reason for closing with a balance',
+          'Give a reason for waiving the balance',
         );
       }
-      disposition = input.financialDisposition;
+      disposition = FinancialClosureDisposition.WAIVE_OUTSTANDING;
     } else if (
       input.financialDisposition &&
       input.financialDisposition !== FinancialClosureDisposition.NONE
@@ -395,6 +417,7 @@ export class ApplicationFinancesService {
       disposition,
       waiverEntryId,
       reason,
+      licenceIssuanceId: options.licenceIssuanceId ?? null,
       closedByTenantUserId: actor.id,
     });
     await this.access.record(

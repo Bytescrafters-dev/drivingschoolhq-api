@@ -52,6 +52,8 @@ import {
 import { TheoryBookingsService } from '../theory-training/theory-bookings.service.js';
 import { PracticalApplicationsService } from '../practical-training/practical-applications.service.js';
 import { PracticalTestsService } from '../practical-tests/practical-tests.service.js';
+import { LicenceIssuanceService } from '../licence-issuance/licence-issuance.service.js';
+import { WrittenTestsService } from '../written-tests/written-tests.service.js';
 import {
   ApplicationAccess,
   applicationNotFound,
@@ -75,6 +77,7 @@ import {
   type LicenceApplicationDetails,
   type LicenceApplicationRepository,
   type LicenceApplicationSummary,
+  type LockedApplication,
   OPEN_STATUSES,
 } from './interfaces/licence-application.repository.js';
 
@@ -159,6 +162,8 @@ export class LicenceApplicationsService {
     private readonly theoryBookings: TheoryBookingsService,
     private readonly practical: PracticalApplicationsService,
     private readonly practicalTests: PracticalTestsService,
+    private readonly writtenTests: WrittenTestsService,
+    private readonly issuance: LicenceIssuanceService,
     private readonly documents: ApplicationDocumentsService,
     private readonly storage: StorageService,
     private readonly tx: TransactionManager,
@@ -697,51 +702,100 @@ export class LicenceApplicationsService {
           'Only managers can close an activated application or mark it abandoned',
         );
       }
-      // Outstanding theory bookings end with the case (shared sessions and
-      // other applicants are untouched; attended history is kept).
-      await this.theoryBookings.cancelOutstandingFor(
-        actor,
-        application,
-        `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,
-        meta,
-      );
-      // Practical bookings too; refused while the applicant is driving.
-      await this.practical.onApplicationClosing(
-        actor,
-        application,
-        `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,
-        meta,
-      );
-      // Planned practical tests end too (awaited results and history stay).
-      await this.practicalTests.onApplicationClosing(
-        actor,
-        application,
-        `Application ${status === LicenceApplicationStatus.CANCELLED ? 'cancelled' : 'abandoned'}`,
-        meta,
-      );
-      // Closing is not settling: the money position is recorded as it is.
-      await this.finances.recordClosure(
-        actor,
-        application,
-        status,
-        input,
-        meta,
-      );
-      await this.applications.finalize(actor.tenantId, id, {
-        status,
-        at: this.clock.now(),
-        byTenantUserId: actor.id,
+      // A recorded DMT endorsement is a licence actually issued: settle and
+      // complete the case (or correct / void wrong evidence) instead.
+      if (await this.issuance.recorded(actor.tenantId, id)) {
+        throw new AppError(
+          'CONFLICT',
+          'LICENCE_ISSUANCE_RECORDED',
+          'The DMT endorsement is recorded for this application: settle the balance and complete it, or void the evidence if it was entered in error',
+        );
+      }
+      await this.terminate(actor, application, status, input, meta, {
         reason,
-      });
-      await this.access.record(actor, application.branchId, id, meta, {
-        action:
-          status === LicenceApplicationStatus.CANCELLED
-            ? TenantAuditAction.LICENCE_APPLICATION_CANCELLED
-            : TenantAuditAction.LICENCE_APPLICATION_ABANDONED,
-        metadata: { reason, previousStatus: application.status },
+        requirePrice: false,
       });
     });
     return this.get(actor, id);
+  }
+
+  /**
+   * The one terminal path (caller's transaction, application locked and its
+   * own guards passed): open school work ends, the strict settlement is
+   * enforced and snapshotted, the status becomes final and the slot of the
+   * customer's open application is released.
+   */
+  async terminate(
+    actor: AuthenticatedTenantUser,
+    application: LockedApplication,
+    status: 'CANCELLED' | 'ABANDONED' | 'COMPLETED',
+    finance: ClosureInput,
+    meta: RequestMeta,
+    options: {
+      reason: string | null;
+      requirePrice: boolean;
+      licenceIssuanceId?: string | null;
+    },
+  ): Promise<void> {
+    const why = `Application ${status.toLowerCase()}`;
+    // Outstanding theory bookings end with the case (shared sessions and
+    // other applicants are untouched; attended history is kept).
+    await this.theoryBookings.cancelOutstandingFor(
+      actor,
+      application,
+      why,
+      meta,
+    );
+    // Practical bookings too; refused while the applicant is driving.
+    await this.practical.onApplicationClosing(actor, application, why, meta);
+    // Planned official appointments end (sat exams awaiting a result and all
+    // history stay). Completion refuses open appointments beforehand.
+    await this.writtenTests.onApplicationClosing(actor, application, why, meta);
+    await this.practicalTests.onApplicationClosing(
+      actor,
+      application,
+      why,
+      meta,
+    );
+    // Strict settlement: nothing stays owed (an inline waiver at most).
+    await this.finances.recordClosure(
+      actor,
+      application,
+      status,
+      finance,
+      meta,
+      {
+        licenceIssuanceId: options.licenceIssuanceId ?? null,
+        requirePrice: options.requirePrice,
+      },
+    );
+    await this.applications.finalize(actor.tenantId, application.id, {
+      status,
+      at: this.clock.now(),
+      byTenantUserId: actor.id,
+      reason: options.reason,
+    });
+    await this.access.record(
+      actor,
+      application.branchId,
+      application.id,
+      meta,
+      {
+        action:
+          status === LicenceApplicationStatus.CANCELLED
+            ? TenantAuditAction.LICENCE_APPLICATION_CANCELLED
+            : status === LicenceApplicationStatus.ABANDONED
+              ? TenantAuditAction.LICENCE_APPLICATION_ABANDONED
+              : TenantAuditAction.LICENCE_APPLICATION_COMPLETED,
+        metadata: {
+          reason: options.reason,
+          previousStatus: application.status,
+          ...(options.licenceIssuanceId
+            ? { licenceIssuanceId: options.licenceIssuanceId }
+            : {}),
+        },
+      },
+    );
   }
 
   private async existingLicenceOf(

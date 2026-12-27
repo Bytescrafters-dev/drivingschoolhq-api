@@ -141,6 +141,19 @@ describe('validateVersion', () => {
     );
   });
 
+  it.each([A.EXEMPT, A.CONDITIONAL])(
+    'always requires licence issuance (never %s)',
+    (applicability) => {
+      expect(
+        codes(
+          version({
+            stageRequirements: stages({ LICENCE_ISSUANCE: applicability }),
+          }),
+        ),
+      ).toEqual(['STAGE_APPLICABILITY_NOT_ALLOWED']);
+    },
+  );
+
   it('keeps practical training a school activity (never CONDITIONAL)', () => {
     expect(
       codes(

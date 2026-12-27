@@ -54,6 +54,15 @@ const PRACTICAL_TEST_DESK = [
   P.PRACTICAL_TEST_RECORD,
 ] as const;
 
+/**
+ * The final step: front office records the DMT endorsement and completes
+ * settled applications; managers correct issuance evidence.
+ */
+const ISSUANCE_DESK = [
+  P.LICENCE_ISSUANCE_RECORD,
+  P.APPLICATIONS_COMPLETE,
+] as const;
+
 /** Learner permits: front office records them; managers correct. */
 const LEARNER_PERMIT_DESK = [
   P.LEARNER_PERMIT_VIEW,
@@ -97,6 +106,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.PRACTICAL_TEST_CORRECT,
     ...LEARNER_PERMIT_DESK,
     P.LEARNER_PERMIT_CORRECT,
+    ...ISSUANCE_DESK,
+    P.LICENCE_ISSUANCE_CORRECT,
     ...APPLICATION_FINANCE,
   ],
   [TenantRole.BRANCH_MANAGER]: [
@@ -117,6 +128,8 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     P.PRACTICAL_TEST_CORRECT,
     ...LEARNER_PERMIT_DESK,
     P.LEARNER_PERMIT_CORRECT,
+    ...ISSUANCE_DESK,
+    P.LICENCE_ISSUANCE_CORRECT,
     ...APPLICATION_FINANCE,
   ],
   // Small schools: front desk may also teach theory (the school assigns
@@ -131,6 +144,7 @@ export const TENANT_ROLE_PERMISSIONS: Readonly<
     ...WRITTEN_TEST_DESK,
     ...PRACTICAL_TEST_DESK,
     ...LEARNER_PERMIT_DESK,
+    ...ISSUANCE_DESK,
     ...APPLICATION_FINANCE,
   ],
   [TenantRole.INSTRUCTOR]: [

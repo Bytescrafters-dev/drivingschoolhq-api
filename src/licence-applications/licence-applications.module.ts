@@ -63,6 +63,14 @@ import {
   PracticalTestsController,
 } from './practical-tests/practical-tests.controller.js';
 import { PracticalTestsService } from './practical-tests/practical-tests.service.js';
+import { ApplicationFinalizationService } from './licence-issuance/application-finalization.service.js';
+import { PrismaLicenceIssuanceRepository } from './licence-issuance/infra/prisma-licence-issuance.repository.js';
+import { LICENCE_ISSUANCE_REPOSITORY } from './licence-issuance/interfaces/licence-issuance.repository.js';
+import {
+  ApplicationLicenceIssuanceController,
+  LicenceIssuancesController,
+} from './licence-issuance/licence-issuance.controller.js';
+import { LicenceIssuanceService } from './licence-issuance/licence-issuance.service.js';
 import { PrismaWrittenTestRepository } from './written-tests/infra/prisma-written-test.repository.js';
 import { WRITTEN_TEST_REPOSITORY } from './written-tests/interfaces/written-test.repository.js';
 import { WrittenTestProgressService } from './written-tests/written-test-progress.service.js';
@@ -116,7 +124,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
  * medical assessments (Chunk 10), written test training (Chunk 11), the
  * official written test (Chunk 12), learner permits (Chunk 13), practical
  * training (Chunk 14, which uses the vehicle and instructor modules' rules)
- * and the official practical test (Chunk 15). Customer finances here
+ * the official practical test (Chunk 15) and licence issuance with the
+ * application's finalization (Chunk 16). Customer finances here
  * are unrelated to platform billing (TenantInvoice/TenantPayment).
  */
 @Module({
@@ -158,6 +167,8 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     ApplicationPracticalTrainingController,
     ApplicationPracticalTestsController,
     PracticalTestsController,
+    ApplicationLicenceIssuanceController,
+    LicenceIssuancesController,
   ],
   providers: [
     LicenceApplicationOptionsService,
@@ -199,6 +210,12 @@ import { APPLICATION_STAGE_REPOSITORY } from './stages/interfaces/application-st
     PracticalTestReadinessService,
     PracticalTestsService,
     PracticalTestWorkspaceService,
+    LicenceIssuanceService,
+    ApplicationFinalizationService,
+    {
+      provide: LICENCE_ISSUANCE_REPOSITORY,
+      useClass: PrismaLicenceIssuanceRepository,
+    },
     {
       provide: PRACTICAL_TEST_REPOSITORY,
       useClass: PrismaPracticalTestRepository,

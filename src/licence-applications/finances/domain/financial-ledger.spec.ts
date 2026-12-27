@@ -7,6 +7,7 @@ import {
   type LedgerFact,
   type PriceFact,
   replay,
+  settlementBlockers,
   summarize,
 } from './financial-ledger.js';
 import { formatLkr, parseLkr, parsePositiveLkr } from './money.js';
@@ -248,5 +249,70 @@ describe('financial guards', () => {
       'REVERSAL_WOULD_MAKE_COLLECTED_NEGATIVE',
     );
     assertReversible(position, entry('f1'));
+  });
+});
+
+describe('settlementBlockers (strict closure)', () => {
+  const blockers = (f: ReturnType<typeof facts>, requirePrice = false) =>
+    settlementBlockers(summary(f), { requirePrice });
+
+  it('settles when nothing is owed either way', () => {
+    expect(blockers(facts(['price', '25000'], ['pay', '25000']))).toEqual([]);
+    expect(blockers(facts(['price', '0']), true)).toEqual([]);
+  });
+
+  it('blocks money owed by the customer until paid or waived', () => {
+    // 25,000 agreed, 20,000 paid, +2,000 fee, 3,000 paid, 4,000 waived.
+    const owed = facts(
+      ['price', '25000'],
+      ['pay', '20000'],
+      ['price', '27000'],
+      ['pay', '3000'],
+    );
+    expect(blockers(owed)).toEqual(['APPLICATION_OUTSTANDING_BALANCE']);
+    expect(
+      blockers(
+        facts(
+          ['price', '25000'],
+          ['pay', '20000'],
+          ['price', '27000'],
+          ['pay', '3000'],
+          ['waive', '4000'],
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('blocks credit owed to the customer until refunded', () => {
+    const credit = facts(
+      ['price', '25000'],
+      ['pay', '25000'],
+      ['price', '20000'],
+    );
+    expect(blockers(credit)).toEqual([
+      'APPLICATION_REFUNDABLE_CREDIT_UNRESOLVED',
+    ]);
+    expect(
+      blockers(
+        facts(
+          ['price', '25000'],
+          ['pay', '25000'],
+          ['price', '20000'],
+          ['refund', '5000'],
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it('treats an untouched pre-pricing draft as settled unless a price is required', () => {
+    expect(blockers(facts())).toEqual([]);
+    // A pre-price deposit refunded in full holds nothing either.
+    expect(blockers(facts(['pay', '5000'], ['refund', '5000']))).toEqual([]);
+    expect(blockers(facts(['pay', '5000']))).toEqual([
+      'APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT',
+    ]);
+    expect(blockers(facts(), true)).toEqual([
+      'APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT',
+    ]);
   });
 });

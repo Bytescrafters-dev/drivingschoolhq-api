@@ -295,3 +295,14 @@ New application fields: `heldAt: string | null`, `holdReason: string | null`.
   (`PRACTICAL_TEST_HAS_RECORDS`).
 - Withdrawing a class or closing the application cancels its SCHEDULED practical tests. A
   completed class can't be withdrawn.
+
+## Chunk 16 update: licence issuance stage
+
+- `GET …/stages`: the `LICENCE_ISSUANCE` item has a `licenceIssuance` summary:
+  `{ endorsementConfirmed, issuanceId, issuedDate, expiryDate, classCodes, hasCopy, confirmedAt }`,
+  or `{ endorsementConfirmed: false }`. See `plans/tenant-licence-issuance.md`.
+- Recording the DMT endorsement sets the stage COMPLETED; voiding it sets the stage PENDING. The
+  application stays ACTIVE until someone uses "Mark licence issued & complete"
+  (`POST …/complete`, readiness at `GET …/finalization-readiness`).
+- Once evidence is recorded, cancel/abandon and class amendments are refused
+  (`LICENCE_ISSUANCE_RECORDED`).

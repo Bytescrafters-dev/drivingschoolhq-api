@@ -1002,6 +1002,57 @@ export class WrittenTestsService {
     });
   }
 
+  // -- application lifecycle hooks -------------------------------------------
+
+  /**
+   * The application is being cancelled / abandoned (caller's transaction,
+   * application locked): planned appointments end with it. An exam already
+   * sat (AWAITING_RESULT) stays so its official result can still be
+   * recorded; history is kept.
+   */
+  async onApplicationClosing(
+    actor: AuthenticatedTenantUser,
+    application: LockedApplication,
+    reason: string,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const scheduled = (
+      await this.tests.listFor(actor.tenantId, application.id)
+    ).filter((a) => a.status === 'SCHEDULED');
+    for (const attempt of scheduled) {
+      await this.change(
+        actor,
+        application,
+        attempt,
+        {
+          status: 'CANCELLED',
+          cancelledAt: this.clock.now(),
+          cancelledByTenantUserId: actor.id,
+          cancellationReason: reason,
+        },
+        attempt.version,
+      );
+      await this.tests.addEvent({
+        ...this.eventBase(actor, application.id, attempt.id),
+        kind: 'CANCELLED',
+        notes: reason,
+      });
+      await this.access.record(
+        actor,
+        application.branchId,
+        application.id,
+        meta,
+        {
+          action: TenantAuditAction.WRITTEN_TEST_AUTO_CANCELLED,
+          metadata: { attemptId: attempt.id, reason },
+        },
+      );
+    }
+    if (scheduled.length > 0) {
+      await this.progress.sync(actor.tenantId, application.id);
+    }
+  }
+
   // -- helpers ----------------------------------------------------------------
 
   private async lockAttempt(

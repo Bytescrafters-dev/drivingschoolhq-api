@@ -128,30 +128,39 @@ export class SetDmtApplicationDateDto {
   date!: string | null;
 }
 
-export class CloseLicenceApplicationDto {
-  @Trim()
-  @IsString()
-  @Length(1, 500)
-  reason!: string;
-
-  /**
-   * GET …/financial-summary → financialSequence. Required when anything is
-   * outstanding or owed back.
-   */
+/**
+ * How the closure settles the balance. Nothing may stay owed: collect first
+ * (payments), refund credit first, or waive the whole outstanding amount
+ * here (WAIVE_OUTSTANDING + financialReason + expectedFinancialSequence;
+ * needs APPLICATION_BALANCE_WAIVE).
+ */
+export class FinancialSettlementDto {
+  /** GET …/financial-summary → financialSequence (required to waive). */
   @IsOptional()
   @IsInt()
   @Min(0)
   expectedFinancialSequence?: number;
 
   @IsOptional()
-  @IsIn(Object.values(FinancialClosureDisposition))
+  @IsIn([
+    FinancialClosureDisposition.NONE,
+    FinancialClosureDisposition.WAIVE_OUTSTANDING,
+  ])
   financialDisposition?: FinancialClosureDisposition;
 
+  /** Why the balance is waived (separate from the closure reason). */
   @IsOptional()
   @Trim()
   @IsString()
   @MaxLength(500)
   financialReason?: string;
+}
+
+export class CloseLicenceApplicationDto extends FinancialSettlementDto {
+  @Trim()
+  @IsString()
+  @Length(1, 500)
+  reason!: string;
 }
 
 export class HoldLicenceApplicationDto {

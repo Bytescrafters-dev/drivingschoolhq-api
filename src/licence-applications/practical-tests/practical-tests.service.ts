@@ -16,6 +16,7 @@ import type { AuthenticatedTenantUser } from '../../tenant/auth/interfaces/authe
 import type { WorkingBranch } from '../../tenant/branches/interfaces/working-branch.js';
 import { TenantPermission } from '../../tenant/permissions/tenant-permission.js';
 import { tenantRoleHasPermissions } from '../../tenant/permissions/tenant-role-permissions.js';
+import { LicenceIssuanceService } from '../licence-issuance/licence-issuance.service.js';
 import { VehicleCapabilityService } from '../../tenant/vehicles/vehicle-capability.service.js';
 import { ApplicationAccess } from '../applications/application-access.service.js';
 import {
@@ -179,6 +180,7 @@ export class PracticalTestsService {
     private readonly readiness: PracticalTestReadinessService,
     private readonly finances: ApplicationFinancesService,
     private readonly vehicles: VehicleCapabilityService,
+    private readonly issuance: LicenceIssuanceService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -1061,6 +1063,10 @@ export class PracticalTestsService {
     return this.tx.run(async () => {
       const { application, attempt } = await this.lockAttempt(actor, attemptId);
       assertPracticalTestTransition(attempt.status, 'correct');
+      // An issued class's pass is evidence of the recorded endorsement.
+      await this.issuance.assertNotIssued(actor.tenantId, application.id, [
+        attempt.applicationVehicleClassId,
+      ]);
       if (attempt.version !== input.expectedVersion) throw stale(attempt);
       const now = this.clock.now();
       const today = businessToday(now);
@@ -1270,6 +1276,10 @@ export class PracticalTestsService {
     return this.tx.run(async () => {
       const { application, attempt } = await this.lockAttempt(actor, attemptId);
       assertPracticalTestTransition(attempt.status, 'review');
+      // An issued class's pass is evidence of the recorded endorsement.
+      await this.issuance.assertNotIssued(actor.tenantId, application.id, [
+        attempt.applicationVehicleClassId,
+      ]);
       if (attempt.result !== 'PASSED') {
         throw new AppError(
           'CONFLICT',

@@ -32,6 +32,7 @@ import { MedicalProgressService } from '../medical/medical-progress.service.js';
 import { LearnerPermitProgressService } from '../learner-permits/learner-permit-progress.service.js';
 import { PracticalApplicationsService } from '../practical-training/practical-applications.service.js';
 import { PracticalTestsService } from '../practical-tests/practical-tests.service.js';
+import { LicenceIssuanceService } from '../licence-issuance/licence-issuance.service.js';
 import { ApplicationStagesService } from '../stages/application-stages.service.js';
 import {
   assertPriceAgreed,
@@ -79,6 +80,7 @@ export class ApplicationClassAmendmentsService {
     private readonly learnerPermits: LearnerPermitProgressService,
     private readonly practical: PracticalApplicationsService,
     private readonly practicalTests: PracticalTestsService,
+    private readonly issuance: LicenceIssuanceService,
     private readonly tx: TransactionManager,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -124,6 +126,9 @@ export class ApplicationClassAmendmentsService {
     await this.tx.run(async () => {
       const application = await this.access.lockWritable(actor, id);
       assertStatus(application, OPEN_STATUSES);
+      // Recorded DMT endorsement covers the current classes: never
+      // contradicted silently (correct / void the evidence first).
+      await this.issuance.assertNotIssued(actor.tenantId, id, null);
       if (application.financialSequence !== input.expectedFinancialSequence) {
         throw new AppError(
           'CONFLICT',

@@ -197,9 +197,9 @@ export class LicenceApplicationsController {
 
   /**
    * Drafts: APPLICATIONS_MANAGE; activated applications: APPLICATIONS_ADMIN.
-   * With a balance either way, send expectedFinancialSequence, a
-   * financialDisposition and financialReason (waiving needs
-   * APPLICATION_BALANCE_WAIVE).
+   * Nothing may stay owed: collect or refund first, or waive the outstanding
+   * amount with WAIVE_OUTSTANDING, financialReason and
+   * expectedFinancialSequence (APPLICATION_BALANCE_WAIVE).
    */
   @Post(':id/cancel')
   @HttpCode(HttpStatus.OK)

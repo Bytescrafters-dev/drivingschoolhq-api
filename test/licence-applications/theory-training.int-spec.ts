@@ -295,8 +295,8 @@ describe('Theory training (real database)', () => {
         {
           reason: 'Customer withdrew',
           expectedFinancialSequence: financialSequence,
-          financialDisposition: 'KEEP_RECEIVABLE',
-          financialReason: 'Later',
+          financialDisposition: 'WAIVE_OUTSTANDING',
+          financialReason: 'Written off',
         },
         META,
       ),

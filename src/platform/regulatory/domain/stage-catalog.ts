@@ -80,7 +80,9 @@ export const STAGE_CATALOG: Readonly<
     scope: 'APPLICATION',
     label: 'Licence issuance',
     kind: 'OFFICIAL',
-    applicabilities: OFFICIAL,
+    // Always required: the recorded DMT endorsement is what completes an
+    // application (Chunk 16), so no version may exempt it.
+    applicabilities: [StageApplicability.REQUIRED],
   },
 };
 

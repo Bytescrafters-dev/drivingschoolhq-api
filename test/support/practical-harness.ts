@@ -64,6 +64,7 @@ export function practicalHarness() {
   let versions: Record<string, string>;
   let serial = 0;
   const clock = new FixedClock();
+  const objects = new InMemoryObjectStorage();
   const http = () => request(app.getHttpServer());
   const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
   const P = '/tenant/practical-training';
@@ -72,7 +73,7 @@ export function practicalHarness() {
     prisma = createTestPrisma();
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(OBJECT_STORAGE)
-      .useValue(new InMemoryObjectStorage())
+      .useValue(objects)
       .overrideProvider(CLOCK)
       .useValue(clock)
       .compile();
@@ -437,26 +438,53 @@ export function practicalHarness() {
     };
   }
 
-  /** Cancels an application, accepting its outstanding balance. */
+  /** Cancels an application, waiving its outstanding balance. */
   async function cancelApplication(s: School, applicationId: string) {
     const base = `/tenant/licence-applications/${applicationId}`;
-    const { financialSequence } = (
+    const { financialSequence, outstanding } = (
       await get(s.owner, `${base}/financial-summary`).expect(200)
     ).body;
+    // Strict settlement: the remaining balance is waived with the closure.
     return post(s.owner, `${base}/cancel`, {
       reason: 'Moved abroad',
       expectedFinancialSequence: financialSequence,
-      financialDisposition: 'KEEP_RECEIVABLE',
-      financialReason: 'Will pay next month',
+      ...(outstanding !== '0.00'
+        ? {
+            financialDisposition: 'WAIVE_OUTSTANDING',
+            financialReason: 'Moved abroad: balance written off',
+          }
+        : {}),
     });
   }
 
   const code = (expected: string) => (res: request.Response) =>
     expect(res.body.code).toBe(expected);
 
+  /** Uploads a small PDF and returns its file id (APPLICATION_DOCUMENT). */
+  async function upload(token: string, name = 'copy.pdf'): Promise<string> {
+    const bytes = new TextEncoder().encode('%PDF-1.4 copy');
+    const uploaded = await http()
+      .post('/tenant/files/uploads')
+      .set(bearer(token))
+      .send({
+        purpose: 'APPLICATION_DOCUMENT',
+        contentType: 'application/pdf',
+        sizeBytes: bytes.length,
+        fileName: name,
+      })
+      .expect(201);
+    objects.put(
+      uploaded.body.upload.fields.key as string,
+      bytes,
+      'application/pdf',
+    );
+    return uploaded.body.fileId as string;
+  }
+
   return {
     P,
     clock,
+    upload,
     http,
     bearer,
     post,

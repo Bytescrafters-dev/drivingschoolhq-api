@@ -324,7 +324,7 @@ export interface LicenceApplicationRepository {
       status: LicenceApplicationStatus;
       at: Date;
       byTenantUserId: string;
-      reason: string;
+      reason: string | null;
     },
   ): Promise<void>;
   list(

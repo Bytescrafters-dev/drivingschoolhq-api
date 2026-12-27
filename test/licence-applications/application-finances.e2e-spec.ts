@@ -692,7 +692,7 @@ describe('Licence application finances (e2e)', () => {
     expect(list.body.items[0].vehicleClassCodes).toEqual(['A1', 'B1', 'B']);
   });
 
-  it('closes with a recorded financial disposition and still collects afterwards', async () => {
+  it('closes only when settled (inline waiver at most) and keeps legacy receivables collectable', async () => {
     const s = await onboard('DS204');
     const desk = await staff('DS204', s, 'FRONT_DESK');
     const open = async (nic: string, extra: object = {}) =>
@@ -709,82 +709,76 @@ describe('Licence application finances (e2e)', () => {
         .set(bearer(desk))
         .send({ reason: 'Customer left', ...body });
 
-    // 1) Outstanding kept as a receivable.
-    const kept = await open('199412345671', {
+    // 1) Nothing may stay owed: collect part, waive the rest inline.
+    const partial = await open('199412345671', {
       advancePayment: { amount: '15000', method: 'CASH' },
     });
-    await cancel(kept, {})
+    await cancel(partial, {})
       .expect(409)
       .expect(({ body }) =>
         expect(body).toMatchObject({
-          code: 'APPLICATION_FINANCIAL_CLOSURE_STALE',
-          details: { financialSequence: 2 },
+          code: 'APPLICATION_OUTSTANDING_BALANCE',
+          details: { outstanding: '10000.00', allowed: ['WAIVE_OUTSTANDING'] },
         }),
       );
-    await cancel(kept, { expectedFinancialSequence: 2 })
-      .expect(400)
-      .expect(({ body }) =>
-        expect(body).toMatchObject({
-          code: 'APPLICATION_FINANCIAL_DISPOSITION_REQUIRED',
-          details: { allowed: ['KEEP_RECEIVABLE', 'WAIVE_OUTSTANDING'] },
-        }),
-      );
-    await cancel(kept, {
+    // The old "keep as a receivable" / "pending refund" choices are gone.
+    await cancel(partial, {
       expectedFinancialSequence: 2,
       financialDisposition: 'KEEP_RECEIVABLE',
+      financialReason: 'Will pay next month',
+    }).expect(400);
+    // A waiver is bound to the reviewed balance and needs a reason.
+    await cancel(partial, {
+      financialDisposition: 'WAIVE_OUTSTANDING',
+      financialReason: 'Written off',
+    })
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body.code).toBe('APPLICATION_FINANCIAL_CLOSURE_STALE'),
+      );
+    await cancel(partial, {
+      expectedFinancialSequence: 2,
+      financialDisposition: 'WAIVE_OUTSTANDING',
     })
       .expect(400)
       .expect(({ body }) =>
         expect(body.code).toBe('APPLICATION_FINANCIAL_CLOSURE_REASON_REQUIRED'),
       );
     // A payment in between makes the reviewed balance stale.
-    await pay(desk, kept, '1000').expect(201);
-    await cancel(kept, {
+    await pay(desk, partial, '1000').expect(201);
+    await cancel(partial, {
       expectedFinancialSequence: 2,
-      financialDisposition: 'KEEP_RECEIVABLE',
-      financialReason: 'Will pay next month',
+      financialDisposition: 'WAIVE_OUTSTANDING',
+      financialReason: 'Written off',
     }).expect(409);
-    const closed = await cancel(kept, {
+    const closed = await cancel(partial, {
       expectedFinancialSequence: 3,
-      financialDisposition: 'KEEP_RECEIVABLE',
-      financialReason: 'Will pay next month',
+      financialDisposition: 'WAIVE_OUTSTANDING',
+      financialReason: 'Customer moved abroad',
     }).expect(200);
     expect(closed.body).toMatchObject({
       application: { status: 'CANCELLED' },
       financialSummary: {
-        outstanding: '9000.00',
-        settlement: 'PARTIALLY_PAID',
+        outstanding: '0.00',
+        netCollected: '16000.00',
+        waived: '9000.00',
+        settlement: 'SETTLED',
       },
     });
     const snapshot = await prisma.applicationFinancialClosure.findFirstOrThrow({
-      where: { applicationId: kept },
+      where: { applicationId: partial },
     });
     expect(snapshot).toMatchObject({
       terminalStatus: 'CANCELLED',
-      disposition: 'KEEP_RECEIVABLE',
-      reason: 'Will pay next month',
+      disposition: 'WAIVE_OUTSTANDING',
+      reason: 'Customer moved abroad',
     });
-    expect(snapshot.outstandingAfter.toFixed(2)).toBe('9000.00');
-
-    // Collected later without reopening; never more than is due.
-    await pay(desk, kept, '9000.01').expect(409);
-    await pay(desk, kept, '9000').expect(201);
-    expect(await summary(desk, kept)).toMatchObject({ settlement: 'SETTLED' });
-    const after = await prisma.applicationFinancialClosure.findFirstOrThrow({
-      where: { applicationId: kept },
-    });
-    expect(after.outstandingAfter.toFixed(2)).toBe('9000.00');
-    expect(
-      (
-        await prisma.licenceApplication.findUniqueOrThrow({
-          where: { id: kept },
-        })
-      ).status,
-    ).toBe('CANCELLED');
+    expect(snapshot.outstandingBefore.toFixed(2)).toBe('9000.00');
+    expect(snapshot.outstandingAfter.toFixed(2)).toBe('0.00');
     // No price or class changes on a closed case.
-    const closedSequence = (await summary(desk, kept)).financialSequence;
+    const closedSequence = (await summary(desk, partial)).financialSequence;
     await http()
-      .post(`${base(kept)}/package-price-revisions`)
+      .post(`${base(partial)}/package-price-revisions`)
       .set(bearer(desk))
       .send({
         expectedFinancialSequence: closedSequence,
@@ -815,7 +809,7 @@ describe('Licence application finances (e2e)', () => {
     });
     expect(waiver.reason).toBe('Walked away the same day');
 
-    // 3) Credit owed back: recorded as a pending refund, refunded later.
+    // 3) Credit owed back blocks the closure until it is refunded.
     const credit = await open('199412345673', {
       advancePayment: { amount: '25000', method: 'CASH' },
     });
@@ -830,16 +824,14 @@ describe('Licence application finances (e2e)', () => {
         notes: 'Wrong package',
       })
       .expect(201);
-    await cancel(credit, {
-      expectedFinancialSequence: sequence + 1,
-      financialDisposition: 'KEEP_RECEIVABLE',
-      financialReason: 'x',
-    }).expect(400);
-    await cancel(credit, {
-      expectedFinancialSequence: sequence + 1,
-      financialDisposition: 'CREDIT_REFUND_PENDING',
-      financialReason: 'Refund on Friday',
-    }).expect(200);
+    await cancel(credit, { expectedFinancialSequence: sequence + 1 })
+      .expect(409)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          code: 'APPLICATION_REFUNDABLE_CREDIT_UNRESOLVED',
+          details: { credit: '5000.00' },
+        }),
+      );
     await http()
       .post(`${base(credit)}/refunds`)
       .set(bearer(desk))
@@ -847,12 +839,66 @@ describe('Licence application finances (e2e)', () => {
         requestId: crypto.randomUUID(),
         amount: '5000',
         method: 'CASH',
-        reason: 'Pending refund paid',
+        reason: 'Refunded before closing',
       })
       .expect(201)
       .expect(({ body }) =>
         expect(body.financialSummary.settlement).toBe('SETTLED'),
       );
+    await cancel(credit, {}).expect(200);
+
+    // 4) A case closed under the old policy keeps its receivable (never
+    // rewritten) and can still be collected without reopening.
+    const legacy = await open('199412345675', {
+      advancePayment: { amount: '15000', method: 'CASH' },
+    });
+    const revision =
+      await prisma.applicationPackagePriceRevision.findFirstOrThrow({
+        where: { applicationId: legacy },
+      });
+    const ownerId = (
+      await prisma.tenantUser.findFirstOrThrow({
+        where: { tenantId: s.tenantId, role: 'OWNER' },
+      })
+    ).id;
+    await prisma.licenceApplication.update({
+      where: { id: legacy },
+      data: {
+        status: 'CANCELLED',
+        finalizedAt: new Date(),
+        finalizedByTenantUserId: ownerId,
+        finalizationReason: 'Closed before Chunk 16',
+      },
+    });
+    await prisma.applicationFinancialClosure.create({
+      data: {
+        tenantId: s.tenantId,
+        applicationId: legacy,
+        sequence: 1000,
+        terminalStatus: 'CANCELLED',
+        priceRevisionId: revision.id,
+        agreedAmount: revision.agreedAmount,
+        netCollected: '15000',
+        waivedBefore: '0',
+        outstandingBefore: '10000',
+        creditBefore: '0',
+        outstandingAfter: '10000',
+        creditAfter: '0',
+        disposition: 'KEEP_RECEIVABLE',
+        reason: 'Will pay next month',
+        closedByTenantUserId: ownerId,
+      },
+    });
+    await pay(desk, legacy, '10000.01').expect(409);
+    await pay(desk, legacy, '10000').expect(201);
+    expect(await summary(desk, legacy)).toMatchObject({
+      settlement: 'SETTLED',
+    });
+    const kept = await prisma.applicationFinancialClosure.findFirstOrThrow({
+      where: { applicationId: legacy },
+    });
+    expect(kept.disposition).toBe('KEEP_RECEIVABLE');
+    expect(kept.outstandingAfter.toFixed(2)).toBe('10000.00');
 
     // A settled case closes without any financial input.
     const free = await open('199412345674', {
@@ -978,15 +1024,15 @@ describe('Licence application finances (e2e)', () => {
       .send({
         reason: 'Branch closing',
         expectedFinancialSequence: kandyApp.financialSequence,
-        financialDisposition: 'KEEP_RECEIVABLE',
-        financialReason: 'Collect at Main',
+        financialDisposition: 'WAIVE_OUTSTANDING',
+        financialReason: 'Branch closing: written off',
       })
       .expect(200);
     await http()
       .post(`/tenant/branches/${kandy}/close`)
       .set(bearer(s.owner))
       .expect(200);
-    expect((await summary(s.owner, kandyApp.id)).outstanding).toBe('25000.00');
+    expect((await summary(s.owner, kandyApp.id)).waived).toBe('25000.00');
     expect((await pay(s.owner, kandyApp.id, '100').expect(409)).body.code).toBe(
       'BRANCH_CLOSED',
     );

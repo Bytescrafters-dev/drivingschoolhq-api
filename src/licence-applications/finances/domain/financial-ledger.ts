@@ -151,6 +151,38 @@ export function summarize(position: FinancialPosition): FinancialSummary {
   };
 }
 
+// -- settlement ---------------------------------------------------------------
+
+/** Why an application cannot be closed yet (strict settlement, Chunk 16). */
+export type SettlementBlocker =
+  | 'APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT'
+  | 'APPLICATION_OUTSTANDING_BALANCE'
+  | 'APPLICATION_REFUNDABLE_CREDIT_UNRESOLVED';
+
+/**
+ * New closures need nothing owed either way. A pre-pricing draft with no
+ * money at all has nothing to settle; completion always needs a price.
+ * An outstanding balance may still be waived inline by the closure itself.
+ */
+export function settlementBlockers(
+  summary: FinancialSummary,
+  options: { requirePrice: boolean },
+): SettlementBlocker[] {
+  if (!summary.initialized) {
+    // Nothing held (a deposit refunded in full counts) and nothing waived.
+    const untouched = summary.netCollected === 0 && summary.waived === 0;
+    return untouched && !options.requirePrice
+      ? []
+      : ['APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT'];
+  }
+  const blockers: SettlementBlocker[] = [];
+  if (summary.outstanding > 0) blockers.push('APPLICATION_OUTSTANDING_BALANCE');
+  if (summary.credit > 0) {
+    blockers.push('APPLICATION_REFUNDABLE_CREDIT_UNRESOLVED');
+  }
+  return blockers;
+}
+
 // -- guards -----------------------------------------------------------------
 
 export function assertPriceAgreed(summary: FinancialSummary): void {

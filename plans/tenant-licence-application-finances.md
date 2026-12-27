@@ -317,17 +317,23 @@ ON_HOLD). This replaces editing classes with `PATCH` (core doc §5.4).
 
 ---
 
-## 7. Closing with a balance (cancel / abandon)
+## 7. Closing with a balance (cancel / abandon / complete)
 
-`POST …/:id/cancel` and `POST …/:id/abandon` keep their permissions (core doc §4.3) and take
-extra fields when money is involved:
+> **Changed in Chunk 16 (strict settlement).** An application closes only when nothing is owed
+> either way. `KEEP_RECEIVABLE` and `CREDIT_REFUND_PENDING` are no longer accepted for new
+> closures. Applications closed earlier keep their stored choice, and their balance can still be
+> collected or refunded.
+
+`POST …/:id/cancel`, `POST …/:id/abandon` and `POST …/:id/complete` (see
+`plans/tenant-licence-issuance.md`) keep their permissions and take extra fields when money is
+owed:
 
 ```json
 {
   "reason": "Customer moved abroad",
   "expectedFinancialSequence": 6,
-  "financialDisposition": "KEEP_RECEIVABLE",
-  "financialReason": "Will pay the balance next month"
+  "financialDisposition": "WAIVE_OUTSTANDING",
+  "financialReason": "Balance written off"
 }
 ```
 
@@ -335,22 +341,25 @@ extra fields when money is involved:
 
 | Summary | The dialog asks for | `financialDisposition` |
 |---|---|---|
-| settled (or no price) | only the close reason | omit |
-| `outstanding` > 0 | "Keep LKR X as owed" (default) or "Waive LKR X" + a reason | `KEEP_RECEIVABLE` / `WAIVE_OUTSTANDING` |
-| `credit` > 0 | "Refund LKR X later" + a reason (or record the refund first, §5.3) | `CREDIT_REFUND_PENDING` |
+| settled (or a **draft** with no price and no money held) | only the close reason | omit (or `NONE`) |
+| `outstanding` > 0 | "Record payment" first, or "Waive LKR X" + a reason | `WAIVE_OUTSTANDING` |
+| `credit` > 0 | "Refund LKR X" first (§5.3); closing is blocked until then | — |
 
-- **Default to keeping the receivable.** Waiving needs `APPLICATION_BALANCE_WAIVE` and creates a
-  `WAIVER` entry for the whole outstanding amount.
+- **Waiving** needs `APPLICATION_BALANCE_WAIVE` and creates a `WAIVER` entry for the whole
+  outstanding amount. Completion also needs an agreed price.
 - **Never** ask the user to record a fictional payment to close.
-- After closing: the application is read-only, but "Record payment" (while something is
-  outstanding) and "Refund" (while there is credit) stay available.
+- **After closing:** the application is read-only. For cases closed before Chunk 16 with a kept
+  receivable or a pending refund, "Record payment" and "Refund" stay available while something
+  is due.
 
 | Status | Code | UI |
 |---|---|---|
-| 409 | `APPLICATION_FINANCIAL_CLOSURE_STALE` | the balance changed (or no `expectedFinancialSequence` was sent while there is a balance): reload the summary and show the dialog again. `details.financialSequence` |
-| 400 | `APPLICATION_FINANCIAL_DISPOSITION_REQUIRED` | `details.allowed` lists the choices |
+| 409 | `APPLICATION_FINANCIAL_CLOSURE_STALE` | the balance changed (or a waiver was sent without `expectedFinancialSequence`): reload the summary and show the dialog again. `details.financialSequence` |
+| 409 | `APPLICATION_OUTSTANDING_BALANCE` | `details.outstanding`, `details.allowed: ["WAIVE_OUTSTANDING"]` |
+| 409 | `APPLICATION_REFUNDABLE_CREDIT_UNRESOLVED` | `details.credit`: refund first |
+| 409 | `APPLICATION_FINANCIAL_UNINITIALIZED_OR_INCONSISTENT` | no agreed price: required unless closing a draft that holds no money |
 | 400 | `APPLICATION_FINANCIAL_CLOSURE_REASON_REQUIRED` | |
-| 400 | `APPLICATION_FINANCIAL_DISPOSITION_NOT_APPLICABLE` | nothing is due either way: drop the disposition |
+| 400 | `APPLICATION_FINANCIAL_DISPOSITION_NOT_APPLICABLE` | nothing is due: drop the disposition |
 | 403 | `TENANT_PERMISSION_DENIED` | waiving without `APPLICATION_BALANCE_WAIVE` |
 
 The money position at closing is stored permanently (shown as the `CLOSURE` history item); later
@@ -442,3 +451,9 @@ HistoryItem = {
   raises the agreed total and is never a payment.
 - Correcting an attempt with a fee returns `financialReviewRequired: true`; nothing is reversed
   automatically.
+
+## Chunk 16 update: strict settlement and completion
+
+- §7 now applies to completion too, and only a settled case closes (inline waiver at most).
+- The closure snapshot of a `COMPLETED` application links its licence issuance
+  (`licenceIssuanceId`). See `plans/tenant-licence-issuance.md`.

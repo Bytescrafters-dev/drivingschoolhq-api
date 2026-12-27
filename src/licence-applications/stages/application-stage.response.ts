@@ -8,6 +8,7 @@ import { toWrittenTestSummaryResponse } from '../written-tests/written-test.resp
 import { toPermitSummaryResponse } from '../learner-permits/learner-permit.response.js';
 import { toPracticalSummaryResponse } from '../practical-training/practical-training.response.js';
 import { toPracticalTestStageResponse } from '../practical-tests/practical-test.response.js';
+import { toIssuanceStageResponse } from '../licence-issuance/licence-issuance.response.js';
 import type { StageListing } from './application-stages.service.js';
 import { effectiveApplicability } from './stage-rules.js';
 
@@ -24,6 +25,7 @@ export function toStagesResponse(
     learnerPermit,
     practical,
     practicalTest,
+    licenceIssuance,
   }: StageListing,
   /** Full medical summary only with MEDICAL_ASSESSMENTS_VIEW. */
   withMedicalDetails: boolean,
@@ -116,6 +118,11 @@ export function toStagesResponse(
                 )
               : null,
           }
+        : {}),
+      // The recorded DMT endorsement (the stage's fact; completing the
+      // application is separate: GET …/finalization-readiness).
+      ...(s.stageType === 'LICENCE_ISSUANCE'
+        ? { licenceIssuance: toIssuanceStageResponse(licenceIssuance) }
         : {}),
     })),
   };

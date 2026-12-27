@@ -254,3 +254,10 @@ The written-test overview, `GET …/stages`, the Written Tests list and counts, 
 summary and history (fees), and theory training (when reopened). Handle `409`s by refreshing:
 the backend is authoritative for readiness, the one-open-appointment rule, fees and stage
 completion.
+
+## Chunk 16 update: closing the application
+
+- Cancelling or abandoning an application cancels its SCHEDULED written test appointments
+  (audited as `WRITTEN_TEST_AUTO_CANCELLED`). An appointment `AWAITING_RESULT` is left as is.
+- Completing the application (`plans/tenant-licence-issuance.md`) is refused while a written test
+  appointment is `SCHEDULED` or `AWAITING_RESULT`.

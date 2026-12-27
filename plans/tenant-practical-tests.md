@@ -365,4 +365,15 @@ Per class on the card:
 - Batch reschedule.
 - Enforcing transmission or adapted-vehicle restrictions (shown only).
 - Restoring training bookings after a corrected pass.
-- Completing the application (Chunk 16 licence issuance uses `summary.prerequisiteMet`).
+- Completing the application (see `plans/tenant-licence-issuance.md`).
+
+---
+
+## Chunk 16 update: licence issuance
+
+- **Locked results:** once the DMT endorsement is recorded (`plans/tenant-licence-issuance.md`),
+  correcting or raising a review on an **issued class's** result is refused with 409
+  `LICENCE_ISSUANCE_RECORDED`. A manager corrects or voids the issuance evidence first.
+- **Appointments at closure:** SCHEDULED appointments are cancelled automatically when an
+  application is cancelled or abandoned. Completion is refused while any appointment is
+  `SCHEDULED` or `AWAITING_RESULT`.

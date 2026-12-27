@@ -93,6 +93,8 @@ export interface NewFinancialClosure {
   disposition: FinancialClosureDisposition;
   waiverEntryId: string | null;
   reason: string | null;
+  /** COMPLETED only: the issuance evidence it closed on. */
+  licenceIssuanceId: string | null;
   closedByTenantUserId: string;
 }
 
