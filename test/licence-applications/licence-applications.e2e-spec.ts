@@ -1206,6 +1206,234 @@ describe('Licence applications (e2e)', () => {
     }).expect(404);
   });
 
+  it('colour labels: idempotent per-colour changes, any status, list filter, permissions and isolation', async () => {
+    const s = await onboard('DS115');
+    const kandy = await addBranch(s.owner, 'Kandy');
+    const kandyDesk = await staff('DS115', s, 'FRONT_DESK', kandy);
+    const instructor = await staff('DS115', s, 'INSTRUCTOR');
+    const accountant = await staff('DS115', s, 'ACCOUNTANT');
+    const appOf = async (token: string, branchId: string, nic: string) => {
+      const customerId = await customer(token, branchId, {
+        ...NIMAL,
+        nicNumber: nic,
+      });
+      return (
+        await create(token, branchId, await firstLight(customerId)).expect(201)
+      ).body.application as { id: string; applicationNumber: string };
+    };
+    const first = await appOf(s.owner, s.mainBranchId, '912345678V');
+    const second = await appOf(s.owner, s.mainBranchId, '199012345678');
+    const third = await appOf(s.owner, s.mainBranchId, '198812345679');
+    const kandyApp = await appOf(kandyDesk, kandy, '197512345678');
+    const label = (token: string, id: string, body: object) =>
+      http()
+        .patch(`/tenant/licence-applications/${id}/labels`)
+        .set(bearer(token))
+        .send(body);
+    const code =
+      (status: number, expected: string) => (res: request.Response) => {
+        expect(res.status).toBe(status);
+        expect(res.body.code).toBe(expected);
+      };
+    const audits = () =>
+      prisma.tenantAuditLog.findMany({
+        where: {
+          action: 'LICENCE_APPLICATION_LABEL_CHANGED',
+          targetId: first.id,
+        },
+        orderBy: { createdAt: 'asc' },
+      });
+
+    // New applications have no labels.
+    await detail(s.owner, first.id)
+      .expect(200)
+      .expect(({ body }) => expect(body.application.labels).toEqual([]));
+
+    // Added in any order, returned in canonical order.
+    await label(s.owner, first.id, { color: 'YELLOW', selected: true })
+      .expect(200)
+      .expect(({ body }) => expect(body).toEqual({ labels: ['YELLOW'] }));
+    await label(s.owner, first.id, { color: 'RED', selected: true })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toEqual({ labels: ['RED', 'YELLOW'] }),
+      );
+    // A retry is a no-op: no second audit entry.
+    await label(s.owner, first.id, { color: 'RED', selected: true })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toEqual({ labels: ['RED', 'YELLOW'] }),
+      );
+    // Removing an absent colour is a no-op too.
+    await label(s.owner, first.id, { color: 'BLUE', selected: false })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toEqual({ labels: ['RED', 'YELLOW'] }),
+      );
+    expect((await audits()).map((a) => a.metadata)).toEqual([
+      { color: 'YELLOW', selected: true, from: [], to: ['YELLOW'] },
+      { color: 'RED', selected: true, from: ['YELLOW'], to: ['RED', 'YELLOW'] },
+    ]);
+    await label(s.owner, first.id, { color: 'YELLOW', selected: false })
+      .expect(200)
+      .expect(({ body }) => expect(body).toEqual({ labels: ['RED'] }));
+    await label(s.owner, second.id, { color: 'BLUE', selected: true }).expect(
+      200,
+    );
+    await label(s.owner, second.id, { color: 'GREEN', selected: true }).expect(
+      200,
+    );
+    // Labels never touch the revision.
+    const before = await detail(s.owner, first.id).expect(200);
+    expect(before.body.application).toMatchObject({
+      labels: ['RED'],
+      revision: 1,
+      status: 'DRAFT',
+    });
+
+    // Boundary validation.
+    await label(s.owner, first.id, { color: 'ORANGE', selected: true }).expect(
+      400,
+    );
+    await label(s.owner, first.id, { color: 'RED', selected: 'true' }).expect(
+      400,
+    );
+    await label(s.owner, first.id, { color: 'RED' }).expect(400);
+    await label(s.owner, first.id, {
+      color: 'RED',
+      selected: true,
+      labels: ['BLUE'],
+    }).expect(400);
+
+    // List rows carry labels; the filter is OR, combines with others, and
+    // the totals follow it.
+    const list = (query: Record<string, unknown>, token = s.owner) =>
+      http()
+        .get('/tenant/licence-applications')
+        .set(bearer(token))
+        .set('X-Branch-Id', s.mainBranchId)
+        .query(query);
+    const ids = (body: { items: { id: string }[] }) =>
+      body.items.map((i) => i.id).sort();
+    // Another branch's labelled application never shows in this branch.
+    await label(kandyDesk, kandyApp.id, { color: 'RED', selected: true })
+      .expect(200)
+      .expect(({ body }) => expect(body).toEqual({ labels: ['RED'] }));
+    await list({ labels: 'RED' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.total).toBe(1);
+        expect(body.items[0]).toMatchObject({ id: first.id, labels: ['RED'] });
+      });
+    await list({ labels: 'red,BLUE,red' })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.total).toBe(2);
+        expect(ids(body)).toEqual([first.id, second.id].sort());
+      });
+    await http()
+      .get('/tenant/licence-applications?labels=RED&labels=GREEN')
+      .set(bearer(s.owner))
+      .set('X-Branch-Id', s.mainBranchId)
+      .expect(200)
+      .expect(({ body }) => expect(body.total).toBe(2));
+    await list({ labels: 'RED,BLUE', pageSize: 1 })
+      .expect(200)
+      .expect(({ body }) => {
+        expect(body.total).toBe(2);
+        expect(body.items).toHaveLength(1);
+      });
+    await list({ labels: '' })
+      .expect(200)
+      .expect(({ body }) => expect(body.total).toBe(3));
+    await list({ labels: 'PURPLE' })
+      .expect(200)
+      .expect(({ body }) => expect(body.total).toBe(0));
+    await list({ labels: 'RED,ORANGE' }).expect(400);
+    await list({ labels: 'RED,BLUE', search: second.applicationNumber })
+      .expect(200)
+      .expect(({ body }) => expect(ids(body)).toEqual([second.id]));
+    await list({ labels: 'RED,BLUE', status: 'CLOSED' })
+      .expect(200)
+      .expect(({ body }) => expect(body.total).toBe(0));
+    // Unlabelled applications are not matched by a filter.
+    expect(
+      (await list({ labels: 'RED,GREEN,BLUE,PURPLE,YELLOW' }).expect(200)).body
+        .items,
+    ).not.toContainEqual(expect.objectContaining({ id: third.id }));
+
+    // The customer's history carries them too.
+    const firstCustomer = (
+      await prisma.licenceApplication.findUniqueOrThrow({
+        where: { id: first.id },
+      })
+    ).customerId;
+    await http()
+      .get(`/tenant/customers/${firstCustomer}/licence-applications`)
+      .set(bearer(s.owner))
+      .expect(200)
+      .expect(({ body }) =>
+        expect(JSON.stringify(body)).toContain('"labels":["RED"]'),
+      );
+
+    // View-only roles can read but not change labels.
+    for (const token of [instructor, accountant]) {
+      await label(token, first.id, { color: 'BLUE', selected: true }).expect(
+        code(403, 'TENANT_PERMISSION_DENIED'),
+      );
+    }
+    await detail(instructor, first.id)
+      .expect(200)
+      .expect(({ body }) => expect(body.application.labels).toEqual(['RED']));
+
+    // Another branch's user and another school get 404.
+    await label(kandyDesk, first.id, { color: 'BLUE', selected: true }).expect(
+      code(404, 'APPLICATION_NOT_FOUND'),
+    );
+    const other = await onboard('DS116');
+    await label(other.owner, first.id, {
+      color: 'BLUE',
+      selected: true,
+    }).expect(code(404, 'APPLICATION_NOT_FOUND'));
+
+    // Closed applications can still be labelled; nothing else moves.
+    await http()
+      .post(`/tenant/licence-applications/${second.id}/cancel`)
+      .set(bearer(s.owner))
+      .send({ reason: 'Duplicate' })
+      .expect(200);
+    const closed = (await detail(s.owner, second.id).expect(200)).body
+      .application;
+    await label(s.owner, second.id, { color: 'PURPLE', selected: true })
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toEqual({ labels: ['GREEN', 'BLUE', 'PURPLE'] }),
+      );
+    const after = (await detail(s.owner, second.id).expect(200)).body
+      .application;
+    expect(after).toMatchObject({
+      status: 'CANCELLED',
+      revision: closed.revision,
+      finalizedAt: closed.finalizedAt,
+      labels: ['GREEN', 'BLUE', 'PURPLE'],
+    });
+
+    // A closed branch refuses label changes like any other change.
+    await http()
+      .post(`/tenant/licence-applications/${kandyApp.id}/cancel`)
+      .set(bearer(s.owner))
+      .send({ reason: 'Branch closing' })
+      .expect(200);
+    await http()
+      .post(`/tenant/branches/${kandy}/close`)
+      .set(bearer(s.owner))
+      .expect(200);
+    await label(s.owner, kandyApp.id, {
+      color: 'BLUE',
+      selected: true,
+    }).expect(code(409, 'BRANCH_CLOSED'));
+  });
+
   it('keeps a suspended school read-only', async () => {
     const s = await onboard('DS108');
     const customerId = await customer(s.owner, s.mainBranchId);

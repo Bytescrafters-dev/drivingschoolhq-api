@@ -1,9 +1,11 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDefined,
+  IsEnum,
   IsIn,
   IsInt,
   IsOptional,
@@ -18,6 +20,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  ApplicationColorLabel,
   FinancialClosureDisposition,
   LicenceApplicationStatus,
 } from '../../../generated/prisma/enums.js';
@@ -180,6 +183,32 @@ export class HoldLicenceApplicationDto {
   reason!: string;
 }
 
+/** One colour on or off: `{ color: "RED", selected: true }`. */
+export class SetApplicationLabelDto {
+  @IsEnum(ApplicationColorLabel)
+  color!: ApplicationColorLabel;
+
+  /** A JSON boolean ("true" strings are refused). */
+  @IsBoolean()
+  selected!: boolean;
+}
+
+/**
+ * `?labels=RED,BLUE` or a repeated param → distinct, upper-cased values; an
+ * empty value means no filter.
+ */
+export function parseLabelFilter(value: unknown): unknown {
+  if (value === undefined || value === null) return undefined;
+  const parts = (Array.isArray(value) ? value : [value]).flatMap((v) =>
+    typeof v === 'string' ? v.split(',') : [v],
+  );
+  const labels = parts.map((v) =>
+    typeof v === 'string' ? v.trim().toUpperCase() : v,
+  );
+  const present = labels.filter((v) => v !== '');
+  return present.length === 0 ? undefined : [...new Set(present)];
+}
+
 export class ListLicenceApplicationsQuery {
   /** One status, OPEN (draft/active/on hold), CLOSED (final) or ALL. */
   @IsOptional()
@@ -194,6 +223,14 @@ export class ListLicenceApplicationsQuery {
   @IsString()
   @Length(1, 10)
   vehicleClassCode?: string;
+
+  /** Applications with any of these colour labels. */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => parseLabelFilter(value))
+  @IsArray()
+  @ArrayMaxSize(5)
+  @IsEnum(ApplicationColorLabel, { each: true })
+  labels?: ApplicationColorLabel[];
 
   /** Application or customer number, applicant name, NIC/passport prefix. */
   @IsOptional()

@@ -29,6 +29,7 @@ import {
   CreateLicenceApplicationDto,
   HoldLicenceApplicationDto,
   ListLicenceApplicationsQuery,
+  SetApplicationLabelDto,
   SetDmtApplicationDateDto,
   UpdateLicenceApplicationDto,
 } from './dto/licence-application.dto.js';
@@ -158,6 +159,25 @@ export class LicenceApplicationsController {
         meta,
       ),
     );
+  }
+
+  /** Selects or clears one colour label; returns the resulting set. */
+  @Patch(':id/labels')
+  @RequireTenantPermissions(MANAGE)
+  async setLabel(
+    @CurrentTenantUser() actor: AuthenticatedTenantUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: SetApplicationLabelDto,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return {
+      labels: await this.applications.setColorLabel(
+        actor,
+        id,
+        { color: body.color, selected: body.selected },
+        meta,
+      ),
+    };
   }
 
   /** DRAFT → ACTIVE (price, photo and current guideline reviews needed). */

@@ -10,6 +10,7 @@ import {
 } from '../../common/time/calendar-date.js';
 import { CustomersService } from '../../customers/customers.service.js';
 import {
+  type ApplicationColorLabel,
   BranchStatus,
   LicenceApplicationStatus,
 } from '../../generated/prisma/enums.js';
@@ -72,6 +73,7 @@ import {
   normalizeClassCodes,
   normalizeDmtBarcode,
   parseExistingLicence,
+  withColorLabel,
 } from './application-rules.js';
 import {
   type ApplicationListFilter,
@@ -572,6 +574,35 @@ export class LicenceApplicationsService {
       }
     });
     return this.get(actor, id);
+  }
+
+  /**
+   * Selects or clears one colour label (internal metadata). Any status,
+   * closed applications included; a closed branch refuses it like other
+   * changes. Idempotent: a no-op changes and audits nothing. The row lock
+   * serialises concurrent changes, so each one keeps the others' colours.
+   * Labels feed no reviewed fact: the revision stays.
+   */
+  async setColorLabel(
+    actor: AuthenticatedTenantUser,
+    id: string,
+    input: { color: ApplicationColorLabel; selected: boolean },
+    meta: RequestMeta,
+  ): Promise<ApplicationColorLabel[]> {
+    return this.tx.run(async () => {
+      const application = await this.access.lockWritable(actor, id);
+      const from = application.labels;
+      const to = withColorLabel(from, input.color, input.selected);
+      if (to.length === from.length && to.every((c, i) => c === from[i])) {
+        return to;
+      }
+      await this.applications.setLabels(actor.tenantId, id, to);
+      await this.access.record(actor, application.branchId, id, meta, {
+        action: TenantAuditAction.LICENCE_APPLICATION_LABEL_CHANGED,
+        metadata: { color: input.color, selected: input.selected, from, to },
+      });
+      return to;
+    });
   }
 
   /**

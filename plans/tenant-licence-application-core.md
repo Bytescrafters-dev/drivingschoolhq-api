@@ -322,12 +322,13 @@ in the recorded existing licence. Show it as a yellow notice.
 
 ### 5.2 List (working branch)
 
-`GET /tenant/licence-applications?status=&applicationTypeId=&vehicleClassCode=&search=&sort=&page=&pageSize=`
+`GET /tenant/licence-applications?status=&applicationTypeId=&vehicleClassCode=&labels=&search=&sort=&page=&pageSize=`
 
 | Parameter | Values | Default |
 |---|---|---|
 | `status` | one status, `OPEN` (DRAFT + ACTIVE + ON_HOLD), `CLOSED` (COMPLETED + REJECTED + CANCELLED + ABANDONED) or `ALL` | `ALL` |
 | `search` | ≥ 2 characters; application number (`LA000012` works too), customer number, applicant name, NIC or passport prefix, or the exact DMT barcode (6–20 digits) | |
+| `labels` | colour labels, comma list (`RED,BLUE`) or repeated; **any** of them (OR). Empty = no filter. Unknown colour → 400 | |
 | `sort` | `createdAt` (newest first), `applicationNumber`, `name` | `createdAt` |
 | `pageSize` | ≤ 100 | 20 |
 
@@ -343,6 +344,7 @@ in the recorded existing licence. Show it as a yellow notice.
       "vehicleClassCodes": ["A", "B"],
       "dmtApplicationDate": null,
       "dmtBarcode": null,
+      "labels": ["RED", "BLUE"],
       "createdAt": "…"
     }
   ],
@@ -436,6 +438,45 @@ Names and identity come from the **snapshot**, not the live customer.
   `expectedFinancialSequence`, `financialDisposition` and `financialReason`. See the finances doc
   §7 for the close dialog.
 
+### 5.8 Colour labels
+
+Internal markers a school uses its own way (e.g. green = family and friends). They have **no
+built-in meaning** and affect nothing else (status, stages, eligibility, finance, training, tests,
+issuance). `labels` is always an array, in the fixed order `RED, GREEN, BLUE, PURPLE, YELLOW`,
+on the application detail, list rows and the customer's application history.
+
+`PATCH /tenant/licence-applications/:id/labels` `{ "color": "RED", "selected": true }` →
+`200 { "labels": ["RED", "BLUE"] }` (the full resulting set).
+
+- **Desired state, not a toggle:** selecting a set colour or clearing an absent one is a no-op
+  (200, same set). Retries are safe; concurrent changes of other colours are kept.
+- **Any status:** closed applications (completed, cancelled, abandoned…) can be labelled too.
+- **Permission:** `APPLICATIONS_MANAGE`. Instructors and accountants see labels read-only.
+- **Errors:** `400` (unknown colour, `selected` not a JSON boolean, extra fields);
+  `404 APPLICATION_NOT_FOUND`; `409 BRANCH_CLOSED` (a closed branch's applications are
+  read-only, labels included); `403 TENANT_PERMISSION_DENIED`.
+- **Audit:** `LICENCE_APPLICATION_LABEL_CHANGED { color, selected, from, to }`, only on a real
+  change. The revision does not change; `updatedAt` does (it is not a staleness token).
+- **Case:** the body needs the exact upper-case value (`"red"` → 400); the list filter accepts
+  any case.
+
+**UI:**
+- **Application header** (visible on every tab): five colour controls in the fixed order, with a
+  checkmark when selected, an accessible name ("Red label, selected") and keyboard support. Don't
+  rely on colour alone. Hidden or disabled without `APPLICATIONS_MANAGE` or on a closed branch.
+- **Optimistic:** toggle locally at once and send `{ color, selected }`.
+  - Send requests **one at a time per application** (a small queue), or ignore any response older
+    than the latest request, so a late reply never overwrites a newer click.
+  - On success, replace the local labels with the returned `labels` (this also picks up another
+    user's change).
+  - On failure, roll back that one colour (or refetch the detail) and show a toast.
+  - Then update or invalidate the detail and list caches (list query keys include `labels`).
+- **Applications list:** small consecutive bars under the application number, one per selected
+  colour in the fixed order, no placeholders, with a text alternative ("Labels: red, blue").
+- **Filter:** a multi-select colour filter, stored in the URL (`?labels=RED,BLUE`); changing it
+  resets the page. The server filters before paging and counting; never filter one page on the
+  client.
+
 ---
 
 ## 6. Application response
@@ -443,6 +484,7 @@ Names and identity come from the **snapshot**, not the live customer.
 ```ts
 Application = {
   id; applicationNumber; scanIdentifier;
+  labels;  // ("RED"|"GREEN"|"BLUE"|"PURPLE"|"YELLOW")[], fixed order (§5.8)
   status: 'DRAFT' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'REJECTED' | 'CANCELLED' | 'ABANDONED';
   revision: number;                 // increases when reviewed facts change (used in 9D)
   financialSequence: number;        // stale-check token for class amendments and closing (9C)

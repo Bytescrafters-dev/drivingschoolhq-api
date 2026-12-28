@@ -1,4 +1,5 @@
 import type {
+  ApplicationColorLabel,
   ApplicationVehicleClassStatus,
   District,
   DrivingConditionType,
@@ -94,6 +95,7 @@ export interface LockedApplication {
   financialSequence: number;
   dmtApplicationDate: Date | null;
   dmtBarcode: string | null;
+  labels: ApplicationColorLabel[];
 }
 
 /** A requested class row (lean). */
@@ -113,6 +115,7 @@ export interface LicenceApplicationDetails {
   financialSequence: number;
   dmtApplicationDate: Date | null;
   dmtBarcode: string | null;
+  labels: ApplicationColorLabel[];
   activatedAt: Date | null;
   heldAt: Date | null;
   holdReason: string | null;
@@ -183,6 +186,7 @@ export interface LicenceApplicationSummary {
   vehicleClassCodes: string[];
   dmtApplicationDate: Date | null;
   dmtBarcode: string | null;
+  labels: ApplicationColorLabel[];
   createdAt: Date;
 }
 
@@ -210,6 +214,8 @@ export interface ApplicationListFilter {
   statuses?: LicenceApplicationStatus[];
   applicationTypeId?: string;
   vehicleClassCode?: string;
+  /** Any of these labels (OR); undefined or empty = no label filter. */
+  labels?: ApplicationColorLabel[];
   search?: string;
   sort: ApplicationSort;
 }
@@ -321,6 +327,12 @@ export interface LicenceApplicationRepository {
     id: string,
     date: Date | null,
     barcode: string | null,
+  ): Promise<void>;
+  /** Replaces the label set (callers lock the row and pass a canonical set). */
+  setLabels(
+    tenantId: string,
+    id: string,
+    labels: ApplicationColorLabel[],
   ): Promise<void>;
   /** DRAFT → ACTIVE; locks the applicant snapshot. */
   activate(tenantId: string, id: string, at: Date): Promise<void>;

@@ -6,7 +6,9 @@ import {
   normalizeDmtBarcode,
   parseExistingLicence,
   resolveRequestedClasses,
+  withColorLabel,
 } from './application-rules.js';
+import { parseLabelFilter } from './dto/licence-application.dto.js';
 
 const ALLOWED = [
   { id: 'a1', code: 'A1' },
@@ -166,5 +168,48 @@ describe('assertDmtLodgement', () => {
       () => assertDmtLodgement(null, '16616916'),
       'DMT_BARCODE_REQUIRES_DATE',
     );
+  });
+});
+
+describe('withColorLabel', () => {
+  it('adds or removes one colour, keeping the canonical order', () => {
+    expect(withColorLabel([], 'YELLOW', true)).toEqual(['YELLOW']);
+    expect(withColorLabel(['YELLOW'], 'RED', true)).toEqual(['RED', 'YELLOW']);
+    expect(withColorLabel(['RED', 'BLUE'], 'RED', false)).toEqual(['BLUE']);
+    expect(withColorLabel(['BLUE'], 'BLUE', false)).toEqual([]);
+  });
+
+  it('is idempotent', () => {
+    expect(withColorLabel(['RED'], 'RED', true)).toEqual(['RED']);
+    expect(withColorLabel(['RED'], 'BLUE', false)).toEqual(['RED']);
+  });
+
+  it('normalises an unordered or duplicated input', () => {
+    expect(withColorLabel(['YELLOW', 'RED', 'RED'], 'GREEN', true)).toEqual([
+      'RED',
+      'GREEN',
+      'YELLOW',
+    ]);
+  });
+});
+
+describe('parseLabelFilter', () => {
+  it('splits, trims, upper-cases and dedupes', () => {
+    expect(parseLabelFilter('red, BLUE,red')).toEqual(['RED', 'BLUE']);
+    expect(parseLabelFilter(['RED', 'green,blue'])).toEqual([
+      'RED',
+      'GREEN',
+      'BLUE',
+    ]);
+  });
+
+  it('treats an empty value as no filter', () => {
+    expect(parseLabelFilter('')).toBeUndefined();
+    expect(parseLabelFilter(' , ')).toBeUndefined();
+    expect(parseLabelFilter(undefined)).toBeUndefined();
+  });
+
+  it('keeps unknown values for validation to refuse', () => {
+    expect(parseLabelFilter('RED,orange')).toEqual(['RED', 'ORANGE']);
   });
 });

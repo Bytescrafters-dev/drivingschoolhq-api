@@ -1773,6 +1773,16 @@ model StoredFile {
 // DRIVING-SCHOOL DOMAIN — licence applications
 // =============================================================================
 
+/// Internal colour labels a school puts on an application (follow-up
+/// markers). Declaration order is the canonical display order.
+enum ApplicationColorLabel {
+  RED
+  GREEN
+  BLUE
+  PURPLE
+  YELLOW
+}
+
 /// Open = DRAFT, ACTIVE, ON_HOLD (a customer has at most one open application
 /// per tenant: partial unique index). The others are final.
 enum LicenceApplicationStatus {
@@ -1834,6 +1844,10 @@ model LicenceApplication {
   /// migration); needs dmtApplicationDate (CHECK).
   dmtBarcode         String?
   activatedAt        DateTime?
+
+  /// Internal colour labels: distinct, in enum order (CHECK in the
+  /// migration). Metadata only; no workflow, finance or review fact uses them.
+  labels ApplicationColorLabel[] @default([])
 
   finalizedAt             DateTime?
   finalizedByTenantUserId String?     @db.Uuid

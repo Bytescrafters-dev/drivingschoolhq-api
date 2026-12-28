@@ -401,6 +401,82 @@ describe('Licence application persistence (real database)', () => {
     ).rejects.toThrow(/dmt_barcode_date_chk/);
   });
 
+  it('keeps every concurrent colour-label change, and the database refuses non-canonical sets', async () => {
+    const { actor, branch } = await school();
+    const { customer } = await customers.create(actor, branch, PERSON, META);
+    const id = (
+      await applications.create(actor, branch, await input(customer.id), META)
+    ).application.id;
+
+    // Different colours at once: the row lock serialises them, none is lost.
+    await Promise.all(
+      (['YELLOW', 'RED', 'BLUE', 'PURPLE'] as const).map((color) =>
+        applications.setColorLabel(actor, id, { color, selected: true }, META),
+      ),
+    );
+    const labelsOf = async () =>
+      (await prisma.licenceApplication.findUniqueOrThrow({ where: { id } }))
+        .labels;
+    expect(await labelsOf()).toEqual(['RED', 'BLUE', 'PURPLE', 'YELLOW']);
+
+    // Mixed adds, removes and retries of the same change at once.
+    await Promise.all([
+      applications.setColorLabel(
+        actor,
+        id,
+        { color: 'GREEN', selected: true },
+        META,
+      ),
+      applications.setColorLabel(
+        actor,
+        id,
+        { color: 'GREEN', selected: true },
+        META,
+      ),
+      applications.setColorLabel(
+        actor,
+        id,
+        { color: 'BLUE', selected: false },
+        META,
+      ),
+      applications.setColorLabel(
+        actor,
+        id,
+        { color: 'BLUE', selected: false },
+        META,
+      ),
+    ]);
+    expect(await labelsOf()).toEqual(['RED', 'GREEN', 'PURPLE', 'YELLOW']);
+    // Real changes only: 4 adds, then GREEN once and BLUE once.
+    expect(
+      await prisma.tenantAuditLog.count({
+        where: { action: 'LICENCE_APPLICATION_LABEL_CHANGED', targetId: id },
+      }),
+    ).toBe(6);
+
+    // The database rule on its own: no duplicates, no other order.
+    await expect(
+      prisma.licenceApplication.update({
+        where: { id },
+        data: { labels: { set: ['RED', 'RED'] } },
+      }),
+    ).rejects.toThrow(/labels_chk/);
+    await expect(
+      prisma.licenceApplication.update({
+        where: { id },
+        data: { labels: { set: ['YELLOW', 'RED'] } },
+      }),
+    ).rejects.toThrow(/labels_chk/);
+    await expect(
+      prisma.$executeRaw`UPDATE licence_applications SET labels = ARRAY['RED', NULL]::"ApplicationColorLabel"[] WHERE id = ${id}::uuid`,
+    ).rejects.toThrow(/labels_chk/);
+    await prisma.licenceApplication.update({
+      where: { id },
+      data: { labels: { set: [] } },
+    });
+    expect(await labelsOf()).toEqual([]);
+  });
+
   it('rolls the application back when the audit write fails', async () => {
     const { actor, branch } = await school();
     const { customer } = await customers.create(actor, branch, PERSON, META);

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import {
+  type ApplicationColorLabel,
   ApplicationVehicleClassStatus,
   LicenceApplicationStatus,
 } from '../../../generated/prisma/enums.js';
@@ -75,6 +76,7 @@ const DETAILS_SELECT = {
   financialSequence: true,
   dmtApplicationDate: true,
   dmtBarcode: true,
+  labels: true,
   activatedAt: true,
   heldAt: true,
   holdReason: true,
@@ -119,6 +121,7 @@ const SUMMARY_SELECT = {
   status: true,
   dmtApplicationDate: true,
   dmtBarcode: true,
+  labels: true,
   createdAt: true,
   branch: { select: { id: true, name: true } },
   customer: { select: { id: true, customerNumber: true } },
@@ -160,6 +163,7 @@ function toSummary(row: SummaryRow): LicenceApplicationSummary {
     vehicleClassCodes: row.vehicleClasses.map((c) => c.vehicleClass.code),
     dmtApplicationDate: row.dmtApplicationDate,
     dmtBarcode: row.dmtBarcode,
+    labels: row.labels,
     createdAt: row.createdAt,
   };
 }
@@ -339,7 +343,8 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     const rows = await this.tx.client.$queryRaw<LockedApplication[]>`
       SELECT id, "tenantId", "branchId", "customerId",
              "applicationTypeVersionId", status::text AS status, revision,
-             "financialSequence", "dmtApplicationDate", "dmtBarcode"
+             "financialSequence", "dmtApplicationDate", "dmtBarcode",
+             labels::text[] AS labels
       FROM licence_applications
       WHERE id = ${id}::uuid AND "tenantId" = ${tenantId}::uuid
       FOR UPDATE`;
@@ -516,6 +521,18 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
     }
   }
 
+  async setLabels(
+    tenantId: string,
+    id: string,
+    labels: ApplicationColorLabel[],
+  ): Promise<void> {
+    await this.tx.client.licenceApplication.update({
+      where: { tenantId_id: { tenantId, id } },
+      data: { labels: { set: labels } },
+      select: { id: true },
+    });
+  }
+
   async activate(tenantId: string, id: string, at: Date): Promise<void> {
     const client = this.tx.client;
     await client.licenceApplication.update({
@@ -615,6 +632,9 @@ export class PrismaLicenceApplicationRepository implements LicenceApplicationRep
                 },
               },
             ]
+          : []),
+        ...(filter.labels?.length
+          ? [{ labels: { hasSome: filter.labels } }]
           : []),
         ...searchWhere(filter.search),
       ],

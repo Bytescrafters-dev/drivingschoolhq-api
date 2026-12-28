@@ -1,5 +1,6 @@
 import { AppError } from '../../common/errors/app-error.js';
 import { parseIsoDate } from '../../common/time/calendar-date.js';
+import { ApplicationColorLabel } from '../../generated/prisma/enums.js';
 import type { ServingBlocker } from '../../tenant/branches/profile/branch-capability.service.js';
 
 export interface ExistingLicenceInput {
@@ -196,5 +197,23 @@ export function dmtBarcodeAlreadyUsed(
       ? `This DMT barcode is already recorded on application ${applicationNumber}`
       : 'This DMT barcode is already recorded on another application',
     applicationNumber ? { applicationNumber } : undefined,
+  );
+}
+
+/** The colour labels in their canonical (display) order. */
+export const APPLICATION_COLOR_LABELS: readonly ApplicationColorLabel[] =
+  Object.values(ApplicationColorLabel);
+
+/**
+ * The label set with `color` selected or not: distinct, in canonical order.
+ * Idempotent (selecting a set colour or clearing an absent one is a no-op).
+ */
+export function withColorLabel(
+  current: readonly ApplicationColorLabel[],
+  color: ApplicationColorLabel,
+  selected: boolean,
+): ApplicationColorLabel[] {
+  return APPLICATION_COLOR_LABELS.filter((c) =>
+    c === color ? selected : current.includes(c),
   );
 }
